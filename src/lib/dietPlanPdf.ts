@@ -215,6 +215,101 @@ function isImportProvenanceNote(message: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
+// Meal-time grid — pivots a plan's dayGroups (one table per day, meal
+// periods as rows) into a single table with meal periods as columns and one
+// row per individual calendar date. Shared by every place that renders a
+// day-group table (both PDF builders here, the live generator's own PDF
+// export, and the saved-plan view dialog) so the layout stays identical
+// everywhere rather than being reimplemented per call site.
+// ---------------------------------------------------------------------------
+
+export interface MealGridColumn {
+  period: string;
+  time: string;
+}
+
+export interface MealGridRow {
+  dateLabel: string;
+  dayName: string;
+  cells: string[]; // plain text, one per column; alternative/notes merged in as extra lines
+}
+
+// Merges a meal's food plan with its alternative/notes into one block of
+// plain-text lines (no HTML in here — callers that need HTML escape/convert
+// it themselves, so this stays reusable for plain React rendering too).
+function mergeMealCell(m: any): string {
+  const lines = [m?.foodPlan || ''];
+  if (m?.alternative) lines.push(`Alt: ${m.alternative}`);
+  if (m?.notes) lines.push(`Note: ${m.notes}`);
+  return lines.filter(Boolean).join('\n');
+}
+
+export function buildMealTimeGrid(dayGroups: any[]): { columns: MealGridColumn[]; rows: MealGridRow[] } {
+  if (!dayGroups || dayGroups.length === 0) return { columns: [], rows: [] };
+
+  // Columns: the meal periods, taken from the first group — every group is
+  // expected to share the same ordered set of periods.
+  const columns: MealGridColumn[] = ((dayGroups[0]?.meals ?? []) as any[]).map((m: any) => ({
+    period: m.period || '',
+    time: m.time || '',
+  }));
+  if (columns.length === 0) return { columns: [], rows: [] };
+
+  const rows: MealGridRow[] = [];
+
+  dayGroups.forEach((group: any) => {
+    const cells = ((group.meals ?? []) as any[]).map(mergeMealCell);
+    const dayNames = String(group.label || '').split(/\s*&\s*/).map((s) => s.trim()).filter(Boolean);
+    const dateStrs = String(group.dates || '').split(/\s*&\s*/).map((s) => s.trim()).filter(Boolean);
+
+    if (dateStrs.length > 0 && dateStrs.length === dayNames.length) {
+      // Dates have been assigned per day — expand into one row per date.
+      dateStrs.forEach((dateStr, i) => {
+        rows.push({ dateLabel: dateStr, dayName: dayNames[i] ?? '', cells });
+      });
+    } else {
+      // No (or mismatched) per-day dates on file — fall back to a single
+      // row for the whole group rather than guessing at calendar dates.
+      rows.push({ dateLabel: group.dates || '', dayName: group.label || '', cells });
+    }
+  });
+
+  return { columns, rows };
+}
+
+function escapeForGrid(s: string): string {
+  return (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+export function buildMealTimeGridHtml(dayGroups: any[]): string {
+  const { columns, rows } = buildMealTimeGrid(dayGroups);
+  if (columns.length === 0) return '';
+
+  const escCell = (s: string) => escapeForGrid(s).replace(/\n/g, '<br/>');
+
+  return `
+    <table>
+      <thead>
+        <tr>
+          <th>Date - Day</th>
+          ${columns.map((c) => `<th>${escapeForGrid(c.period)}${c.time ? ` - ${escapeForGrid(c.time)}` : ''}</th>`).join('')}
+        </tr>
+      </thead>
+      <tbody>
+        ${rows.map((row) => `
+          <tr>
+            <td>
+              <strong>${escapeForGrid(row.dateLabel)}</strong>
+              ${row.dayName ? `<br/><span style="font-size:9px;color:#666;text-transform:uppercase;">${escapeForGrid(row.dayName)}</span>` : ''}
+            </td>
+            ${row.cells.map((cell) => `<td style="white-space:pre-wrap;">${escCell(cell)}</td>`).join('')}
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>`;
+}
+
+// ---------------------------------------------------------------------------
 // HTML builder — shared by both download and auto-publish PDF flows
 // ---------------------------------------------------------------------------
 
@@ -251,7 +346,6 @@ export function buildDietPlanHtml(
     .header { text-align: center; margin-bottom: 25px; border-bottom: 2px solid #00a896; padding-bottom: 15px; }
     .header h1 { color: #00a896; font-size: 20px; margin-bottom: 5px; }
     .header p { color: #64748b; font-size: 12px; }
-    .week-badge { display: inline-block; background: #00a896; color: white; padding: 3px 8px; border-radius: 12px; font-size: 10px; margin-left: 10px; }
     .client-details { background: #f0fdff; border: 1px solid #b3e5e0; border-radius: 8px; padding: 15px; margin-bottom: 20px; }
     .client-details h3 { color: #0d7477; font-size: 14px; margin-bottom: 10px; }
     .client-details-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
@@ -286,10 +380,8 @@ export function buildDietPlanHtml(
 </head>
 <body>
   <div class="header">
-    <h1>Week ${plan.week_number || '--'} plan for ${clientDetails.name}</h1>
-    <p>Personalized Diet Plan for ${clientDetails.name}
-      <span class="week-badge">Week ${plan.week_number || '--'}</span>
-    </p>
+    <h1>Diet Plan for ${clientDetails.name}</h1>
+    <p>Personalized Diet Plan for ${clientDetails.name}</p>
   </div>
 
   <div class="client-details">
@@ -304,16 +396,6 @@ export function buildDietPlanHtml(
       <div><span>Goal:</span> ${clientDetails.goal}</div>
       <div><span>Diet Preference:</span> ${clientDetails.dietPreference}</div>
     </div>
-    ${clientDetails.healthConditions.length > 0 ? `
-    <div class="health-conditions">
-      <h4>Health Conditions:</h4>
-      ${clientDetails.healthConditions.map((c: string) => `<span class="condition-badge">${c}</span>`).join('')}
-    </div>` : ''}
-    ${clientDetails.notes ? `
-    <div class="client-notes">
-      <h4>Notes:</h4>
-      <p>${clientDetails.notes}</p>
-    </div>` : ''}
   </div>
 
   ${aiData.introMessage && !isImportProvenanceNote(aiData.introMessage) ? `
@@ -329,61 +411,7 @@ export function buildDietPlanHtml(
     </ul>
   </div>` : ''}
 
-  ${(aiData.dayGroups ?? []).map((group: any) => `
-    <h3 class="section-title">📅 ${group.label}${group.dates ? ` <span style="font-size:12px;color:#666;font-weight:normal;">(${group.dates})</span>` : ''}</h3>
-    <table>
-      <thead>
-        <tr>
-          <th style="width:13%;">Period</th>
-          <th style="width:8%;">Time</th>
-          <th style="width:32%;">Food Plan</th>
-          <th style="width:28%;">Alternative</th>
-          <th style="width:14%;">Notes</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${(group.meals ?? []).map((meal: any) => `
-          <tr>
-            <td>${meal.period || '-'}</td>
-            <td>${meal.time || '-'}</td>
-            <td>${meal.foodPlan || '-'}</td>
-            <td>${meal.alternative || '-'}</td>
-            <td>${meal.notes || '-'}</td>
-          </tr>
-        `).join('')}
-      </tbody>
-    </table>
-  `).join('')}
-
-  <h3 class="section-title">Additional Guidelines</h3>
-
-  <div class="important-notes" style="background:#f8f9fa;border:1px solid #dee2e6;border-radius:5px;padding:15px;margin-bottom:20px;">
-    <strong>Serving Size:</strong> ${aiData.servingSize || '1 bowl is 250ml, 1 cup 150ml, 1 katori 100ml'}
-  </div>
-
-  ${aiData.oilGuidelines ? `
-  <div>
-    <h4 style="font-size:11px;color:#333;margin-bottom:6px;">Use of Oils:</h4>
-    <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:15px;">
-      <div style="background:#f8f9fa;border:1px solid #dee2e6;border-radius:5px;padding:10px;">
-        <h4 style="font-size:10px;margin-bottom:5px;">Cooking - Group A</h4>
-        <ul style="list-style:none;padding:0;margin:0;font-size:9px;">${((aiData.oilGuidelines.cooking?.groupA ?? []) as string[]).map((o) => `<li>- ${o}</li>`).join('')}</ul>
-      </div>
-      <div style="background:#f8f9fa;border:1px solid #dee2e6;border-radius:5px;padding:10px;">
-        <h4 style="font-size:10px;margin-bottom:5px;">Cooking - Group B</h4>
-        <ul style="list-style:none;padding:0;margin:0;font-size:9px;">${((aiData.oilGuidelines.cooking?.groupB ?? []) as string[]).map((o) => `<li>- ${o}</li>`).join('')}</ul>
-      </div>
-      <div style="background:#f8f9fa;border:1px solid #dee2e6;border-radius:5px;padding:10px;">
-        <h4 style="font-size:10px;margin-bottom:5px;">Raw/Topping</h4>
-        <ul style="list-style:none;padding:0;margin:0;font-size:9px;">${((aiData.oilGuidelines.raw ?? []) as string[]).map((o) => `<li>- ${o}</li>`).join('')}</ul>
-      </div>
-      <div style="background:#f8f9fa;border:1px solid #dee2e6;border-radius:5px;padding:10px;">
-        <h4 style="font-size:10px;margin-bottom:5px;">Deep Frying</h4>
-        <ul style="list-style:none;padding:0;margin:0;font-size:9px;">${((aiData.oilGuidelines.deepFrying ?? []) as string[]).map((o) => `<li>- ${o}</li>`).join('')}</ul>
-      </div>
-    </div>
-    <p style="font-size:9px;color:#666;font-style:italic;margin:0;">${aiData.oilGuidelines.note || ''}</p>
-  </div>` : ''}
+  ${buildMealTimeGridHtml(aiData.dayGroups ?? [])}
 
   ${(aiData.importantNotes?.length ?? 0) > 0 ? `
   <div class="important-notes">
@@ -532,12 +560,6 @@ function buildRichAIPlanHtml(
   const escapePlain = (s: string) =>
     (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-  const healthConditions: string[] = Array.isArray(client?.health_conditions)
-    ? client.health_conditions
-    : client?.health_conditions
-    ? [client.health_conditions]
-    : [];
-
   const age = (() => {
     if (!client?.date_of_birth) return '--';
     const dob = new Date(client.date_of_birth);
@@ -548,26 +570,7 @@ function buildRichAIPlanHtml(
     return a;
   })();
 
-  const dayGroupTables = ((aiData.dayGroups ?? []) as any[]).map((group: any) => `
-    <h3 style="font-size:14px;color:#5a7a32;font-weight:700;margin:18px 0 8px;padding-bottom:4px;border-bottom:1px solid #d4e4bc;">
-      ${group.label ?? ''}${group.dates ? ` <span style="font-size:12px;color:#666;font-weight:normal;">(${group.dates})</span>` : ''}
-    </h3>
-    <table>
-      <thead><tr>
-        <th style="width:13%">Period</th><th style="width:8%">Time</th>
-        <th style="width:34%">Food Plan</th><th style="width:30%">Alternative</th>
-        <th style="width:15%">Notes</th>
-      </tr></thead>
-      <tbody>
-        ${((group.meals ?? []) as any[]).map((m: any) => `
-          <tr>
-            <td>${m.period ?? '-'}</td><td>${m.time ?? '-'}</td>
-            <td>${esc(m.foodPlan ?? '-')}</td>
-            <td style="color:#666;font-style:italic">${esc(m.alternative ?? '-')}</td>
-            <td>${esc(m.notes ?? '-')}</td>
-          </tr>`).join('')}
-      </tbody>
-    </table>`).join('');
+  const dayGroupTables = buildMealTimeGridHtml(aiData.dayGroups ?? []);
 
   const recipesHtml = recipes.length === 0 ? '' : `
     <div style="page-break-before:always;margin-top:24px">
@@ -613,7 +616,6 @@ function buildRichAIPlanHtml(
     .header img{width:80px;height:auto;margin-bottom:10px}
     .header h1{color:#5a7a32;font-size:20px;margin-bottom:5px}
     .header p{color:#666;font-size:12px}
-    .week-badge{display:inline-block;background:#5a7a32;color:white;padding:3px 8px;border-radius:12px;font-size:10px;margin-left:10px}
     .client-details{background:#f0f7ff;border:1px solid #b3d1ff;border-radius:8px;padding:15px;margin-bottom:20px}
     .client-details h3{color:#1a5fb4;font-size:14px;margin-bottom:10px}
     .client-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;font-size:10px}
@@ -657,10 +659,8 @@ function buildRichAIPlanHtml(
 <body>
   <div class="header">
     ${logoDataUrl ? `<img src="${logoDataUrl}" alt="Vitazia Wellness Logo"/>` : ''}
-    <h1>Week ${planMeta.weekNumber ?? '--'} plan for ${client?.name ?? 'Client'}</h1>
-    <p>Personalized Diet Plan for ${client?.name ?? 'Client'}
-      <span class="week-badge">${planMeta.weekLabel}</span>
-    </p>
+    <h1>Diet Plan for ${client?.name ?? 'Client'}</h1>
+    <p>Personalized Diet Plan for ${client?.name ?? 'Client'}</p>
   </div>
 
   <div class="client-details">
@@ -677,12 +677,6 @@ function buildRichAIPlanHtml(
       <div><span>Date:</span> ${planMeta.dateRange}</div>
       <div><span>Duration:</span> ${planMeta.duration} days</div>
     </div>
-    ${healthConditions.length > 0 ? `
-    <div style="margin-top:10px">
-      <h4 style="font-size:10px;margin-bottom:5px;color:#555">Health Conditions:</h4>
-      ${healthConditions.map((c: string) => `<span class="condition-badge">${c}</span>`).join('')}
-    </div>` : ''}
-    ${client?.notes ? `<div style="margin-top:10px;font-size:10px"><strong>Notes:</strong> ${client.notes}</div>` : ''}
   </div>
 
   ${aiData.introMessage && !isImportProvenanceNote(aiData.introMessage) ? `<div class="intro"><p>${esc(aiData.introMessage)}</p></div>` : ''}
@@ -694,21 +688,6 @@ function buildRichAIPlanHtml(
   </div>` : ''}
 
   ${dayGroupTables}
-
-  <h3 class="section-title">Additional Guidelines</h3>
-  <div class="serving"><strong>Serving Size:</strong> ${aiData.servingSize ?? '1 bowl is 250ml, 1 cup 150ml, 1 katori 100ml'}</div>
-
-  ${aiData.oilGuidelines ? `
-  <div>
-    <h4 style="font-size:11px;color:#333;margin-bottom:6px">Use of Oils:</h4>
-    <div class="oil-grid">
-      <div class="oil-card"><h4>Cooking - Group A</h4><ul>${((aiData.oilGuidelines.cooking?.groupA ?? []) as string[]).map(o => `<li>- ${o}</li>`).join('')}</ul></div>
-      <div class="oil-card"><h4>Cooking - Group B</h4><ul>${((aiData.oilGuidelines.cooking?.groupB ?? []) as string[]).map(o => `<li>- ${o}</li>`).join('')}</ul></div>
-      <div class="oil-card"><h4>Raw/Topping</h4><ul>${((aiData.oilGuidelines.raw ?? []) as string[]).map(o => `<li>- ${o}</li>`).join('')}</ul></div>
-      <div class="oil-card"><h4>Deep Frying</h4><ul>${((aiData.oilGuidelines.deepFrying ?? []) as string[]).map(o => `<li>- ${o}</li>`).join('')}</ul></div>
-    </div>
-    <p style="font-style:italic;font-size:9px;color:#6c757d;margin:0">${aiData.oilGuidelines.note ?? ''}</p>
-  </div>` : ''}
 
   ${(aiData.importantNotes?.length ?? 0) > 0 ? `
   <div class="notes-box">

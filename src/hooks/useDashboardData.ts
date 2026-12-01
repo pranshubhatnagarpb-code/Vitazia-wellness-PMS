@@ -117,7 +117,6 @@ export const useDashboardTrends = () => {
         .map((client: any) => getClientPlanStatus(client, today)?.daysRemaining)
         .filter((v: any): v is number => typeof v === 'number');
       const pendingPlansTrend = bucketForwardDays(daysRemainingValues, 30);
-      const pendingPlansCount = daysRemainingValues.filter((v) => v >= 0 && v <= 2).length;
       const pendingPlansLabels = forwardDayLabels(30);
 
       return {
@@ -125,7 +124,6 @@ export const useDashboardTrends = () => {
         todaysSessionsCount,
         todaysSessionsLabels,
         pendingPlansTrend,
-        pendingPlansCount,
         pendingPlansLabels,
       };
     },
@@ -327,10 +325,16 @@ export const getClientPlanStatus = (
   finalEndDate.setHours(0, 0, 0, 0);
   const daysRemaining = Math.ceil((finalEndDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
 
+  // daysRemaining <= 1 covers both "1 day left" and "due today" (0) — a
+  // plan reaching 0 still needs to be flagged as urgent; previously it fell
+  // through to 'black' (filtered out of the Pending List) exactly on the
+  // day it mattered most, one day before the list would otherwise pick up
+  // the next, already-expired state. Negative values (already overdue) are
+  // folded in here too rather than silently disappearing.
   let color: 'green' | 'yellow' | 'red' | 'black';
   if (daysRemaining > 2) color = 'green';
   else if (daysRemaining === 2) color = 'yellow';
-  else if (daysRemaining === 1) color = 'red';
+  else if (daysRemaining <= 1) color = 'red';
   else color = 'black';
 
   return { daysRemaining, color };
@@ -387,15 +391,22 @@ export const useAtRiskClients = () => {
       const atRiskClients = (clients || []).map((client: any) => {
         const status = getClientPlanStatus(client, today);
 
-        // Existing logic, unchanged: diet plan expiring in 1-2 days.
+        // Diet plan expiring in 0-2 days (0 = due today, now also covers
+        // anything already overdue rather than those dropping off the list).
         if (status && (status.color === 'yellow' || status.color === 'red')) {
+          let display: string;
+          if (status.daysRemaining === 2) display = '2 days left';
+          else if (status.daysRemaining === 1) display = '1 day left';
+          else if (status.daysRemaining === 0) display = 'Due today';
+          else display = `Overdue by ${Math.abs(status.daysRemaining)}d`;
+
           return {
             id: client.id,
             name: client.name,
             phone: client.phone,
             daysRemaining: status.daysRemaining,
             color: status.color,
-            display: status.color === 'yellow' ? '2 days left' : '1 day left',
+            display,
           };
         }
 

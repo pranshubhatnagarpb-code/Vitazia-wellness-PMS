@@ -19,7 +19,9 @@ interface ClientDetails {
   dietPreference: 'vegetarian' | 'non-vegetarian' | 'both';
 }
 
-const getDayGroupings = (numberOfDays: number, startDate: string, groupDays: boolean = true) => {
+type DayGroupMode = 'none' | 'pairs' | 'alternate';
+
+const getDayGroupings = (numberOfDays: number, startDate: string, mode: DayGroupMode = 'pairs') => {
   const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const start = new Date(startDate);
   const dayGroups: Array<{ dayName: string; date: string; fullDate: string }> = [];
@@ -37,7 +39,7 @@ const getDayGroupings = (numberOfDays: number, startDate: string, groupDays: boo
     });
   }
 
-  if (!groupDays) {
+  if (mode === 'none') {
     // One group per calendar day, each getting its own unique meals.
     return dayGroups.map((d) => ({
       label: `${d.dayName} (${d.date})`,
@@ -46,7 +48,44 @@ const getDayGroupings = (numberOfDays: number, startDate: string, groupDays: boo
     }));
   }
 
-  // Pair days for common diet plans
+  if (mode === 'alternate') {
+    // Two alternating sets share a plan each — Mon/Wed/Fri and
+    // Tue/Thu/Sat — with Sunday (outside both sets) always standalone,
+    // same as Sunday's treatment in the 'pairs' mode below.
+    const altSetA = new Set(['Monday', 'Wednesday', 'Friday']);
+    const altSetB = new Set(['Tuesday', 'Thursday', 'Saturday']);
+    const alternateGroups: Array<{ label: string; dates: string; days: typeof dayGroups }> = [];
+    const usedAlt = new Set<number>();
+
+    for (let i = 0; i < dayGroups.length; i++) {
+      if (usedAlt.has(i)) continue;
+      const current = dayGroups[i];
+      const setForCurrent = altSetA.has(current.dayName) ? altSetA : altSetB.has(current.dayName) ? altSetB : null;
+
+      if (!setForCurrent) {
+        alternateGroups.push({ label: current.dayName, dates: current.date, days: [current] });
+        usedAlt.add(i);
+        continue;
+      }
+
+      const members: typeof dayGroups = [];
+      for (let j = i; j < dayGroups.length; j++) {
+        if (!usedAlt.has(j) && setForCurrent.has(dayGroups[j].dayName)) {
+          members.push(dayGroups[j]);
+          usedAlt.add(j);
+        }
+      }
+      alternateGroups.push({
+        label: members.map((d) => d.dayName).join(' & '),
+        dates: members.map((d) => d.date).join(' & '),
+        days: members,
+      });
+    }
+
+    return alternateGroups;
+  }
+
+  // mode === 'pairs' — pair days for common diet plans
   const pairedGroups: Array<{ label: string; dates: string; days: typeof dayGroups }> = [];
   const used = new Set<number>();
   
@@ -97,7 +136,10 @@ serve(async (req) => {
   }
 
   try {
-    const { clientDetails, customPrompt, numberOfDays = 7, startDate, clientId, groupDays = true }: { clientDetails: ClientDetails; customPrompt?: string; numberOfDays?: number; startDate?: string; clientId?: string; groupDays?: boolean } = await req.json();
+    const { clientDetails, customPrompt, numberOfDays = 7, startDate, clientId, dayGroupMode, groupDays }: { clientDetails: ClientDetails; customPrompt?: string; numberOfDays?: number; startDate?: string; clientId?: string; dayGroupMode?: DayGroupMode; groupDays?: boolean } = await req.json();
+    // dayGroupMode is the current param; groupDays (boolean) is kept as a
+    // fallback for any client still sending the old shape.
+    const effectiveDayGroupMode: DayGroupMode = dayGroupMode ?? (groupDays === false ? 'none' : 'pairs');
 
     if (clientId) {
       const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -145,7 +187,7 @@ serve(async (req) => {
     }[clientDetails.goal];
 
     const effectiveStartDate = startDate || new Date().toISOString().split('T')[0];
-    const dayGroups = getDayGroupings(numberOfDays, effectiveStartDate, groupDays);
+    const dayGroups = getDayGroupings(numberOfDays, effectiveStartDate, effectiveDayGroupMode);
     const groupDescriptions = dayGroups.map((g, i) => `- Group ${i + 1}: ${g.label} (${g.dates})`).join('\n');
     const groupJsonExamples = dayGroups.map((g, i) => {
       return `    {

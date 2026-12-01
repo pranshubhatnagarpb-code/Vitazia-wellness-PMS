@@ -145,8 +145,8 @@ const Dashboard = () => {
         </StatCard>
         <StatCard
           title="Pending Plans"
-          value={trends ? String(trends.pendingPlansCount) : String(atRiskClients.length)}
-          tooltip="Active clients whose diet plan ends in the next 1-2 days, with how many end on each day over the next month"
+          value={String(atRiskClients.length)}
+          tooltip="Active clients whose diet plan is due today or ends in the next 2 days, with how many end on each day over the next month"
           icon={<ClipboardList className="h-5 w-5" />}
           iconColor="bg-amber-50 text-amber-600"
         >
@@ -197,7 +197,7 @@ const Dashboard = () => {
 
         <InfoCard
           title="Pending List"
-          tooltip="Clients with diet plans expiring in 1-2 days (red or yellow status)"
+          tooltip="Clients whose diet plan is due today or ends within 2 days (red or yellow status)"
         >
           {atRiskClients.length === 0 ? (
             <p className="text-muted-foreground text-sm text-center py-6">

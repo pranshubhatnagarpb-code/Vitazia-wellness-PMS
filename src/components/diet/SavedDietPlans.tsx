@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Eye, Trash2, Download, Search, Calendar, User, Copy, Loader2, Edit, Check, X, Globe, EyeOff } from 'lucide-react';
-import { openDietPlanForPrint } from '@/lib/dietPlanPdf';
+import { openDietPlanForPrint, buildMealTimeGrid } from '@/lib/dietPlanPdf';
 import { useSavedDietPlans, useDeleteDietPlan } from '@/hooks/useDietPlans';
 import { usePublishDietPlan, useUnpublishDietPlan } from '@/hooks/useDietPlanFiles';
 import { supabase } from '@/integrations/supabase/client';
@@ -445,33 +445,37 @@ const PlanDetailView = ({ plan }: { plan: any }) => {
           </div>
         )}
 
-        {dayGroups.map((group: any, gi: number) => (
-          <div key={gi}>
-            <h4 className="font-semibold text-primary mb-2">{group.label}</h4>
+        {(() => {
+          const { columns, rows } = buildMealTimeGrid(dayGroups);
+          if (columns.length === 0) return null;
+          return (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Period</TableHead>
-                  <TableHead>Time</TableHead>
-                  <TableHead>Food Plan</TableHead>
-                  <TableHead>Alternative</TableHead>
-                  <TableHead>Notes</TableHead>
+                  <TableHead>Date - Day</TableHead>
+                  {columns.map((c, ci) => (
+                    <TableHead key={ci}>{c.period}{c.time ? ` - ${c.time}` : ''}</TableHead>
+                  ))}
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {(group.meals || []).map((meal: any, mi: number) => (
-                  <TableRow key={mi}>
-                    <TableCell className="font-medium">{meal.period || '-'}</TableCell>
-                    <TableCell>{meal.time || '-'}</TableCell>
-                    <TableCell>{meal.foodPlan || '-'}</TableCell>
-                    <TableCell>{meal.alternative || '-'}</TableCell>
-                    <TableCell>{meal.notes || '-'}</TableCell>
+                {rows.map((row, ri) => (
+                  <TableRow key={ri}>
+                    <TableCell className="font-medium">
+                      <div>{row.dateLabel}</div>
+                      {row.dayName && (
+                        <div className="text-xs text-muted-foreground uppercase">{row.dayName}</div>
+                      )}
+                    </TableCell>
+                    {row.cells.map((cell, ci) => (
+                      <TableCell key={ci} className="whitespace-pre-wrap">{cell || '-'}</TableCell>
+                    ))}
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
-          </div>
-        ))}
+          );
+        })()}
 
         {aiData?.servingSize && (
           <div className="text-sm">

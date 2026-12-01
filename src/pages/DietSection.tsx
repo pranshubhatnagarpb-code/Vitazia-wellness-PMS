@@ -13,6 +13,7 @@ import { useActiveClients } from '@/hooks/useClients';
 import { useCreateDietPlan } from '@/hooks/useDietPlans';
 import { toast } from 'sonner';
 import { AIDietPlanGenerator } from '@/components/diet/AIDietPlanGenerator';
+import { ImportDietPlanDialog } from '@/components/diet/ImportDietPlanDialog';
 import SavedDietPlans from '@/components/diet/SavedDietPlans';
 
 interface DayPlan {
@@ -264,6 +265,7 @@ const DietSection = () => {
 
         <TabsContent value="create">
           <div className="flex justify-end gap-2 mb-6">
+            <ImportDietPlanDialog />
             <Button variant="outline" onClick={generatePDF}>
               <Download className="h-4 w-4 mr-2" />
               Download PDF

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import React from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -9,12 +9,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Badge } from '@/components/ui/badge';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Switch } from '@/components/ui/switch';
+import { Checkbox } from '@/components/ui/checkbox';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
-import { Sparkles, Download, Loader2, Pencil, Check, X, CheckCircle2, Plus, Trash2, Save, CalendarIcon, BookTemplate, RefreshCw, Copy, Calendar as CalendarDays, Hash, Clock, ChevronsUpDown } from 'lucide-react';
+import { Sparkles, Download, Loader2, Pencil, Check, X, CheckCircle2, Plus, Trash2, Save, CalendarIcon, BookTemplate, RefreshCw, Copy, Calendar as CalendarDays, Hash, Clock, ChevronsUpDown, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
-import { fetchAffiliateProductsForPlan } from '@/lib/dietPlanPdf';
+import { fetchAffiliateProductsForPlan, buildMealTimeGridHtml } from '@/lib/dietPlanPdf';
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { Client } from '@/hooks/useClients';
 import { cn } from '@/lib/utils';
@@ -90,6 +92,11 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
   const [isGenerating, setIsGenerating] = useState(false);
   const [isApproving, setIsApproving] = useState(false);
   const [generatedPlan, setGeneratedPlan] = useState<DietPlan | null>(null);
+  // Undo history for edits made to generatedPlan (cell edits, add/remove
+  // meal or day, syncing, field edits, etc.) — tracked generically via the
+  // effect below so every one of the many setGeneratedPlan call sites gets
+  // undo support without each needing to manage history itself.
+  const [planHistory, setPlanHistory] = useState<DietPlan[]>([]);
   const [hasGeneratedPlan, setHasGeneratedPlan] = useState(false);
   const [isRestoring, setIsRestoring] = useState(true); // Add loading state for restoration
   const [selectedClientId, setSelectedClientId] = useState('');
@@ -97,7 +104,10 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   const [customPrompt, setCustomPrompt] = useState('');
   const [numberOfDays, setNumberOfDays] = useState('7');
-  const [groupDays, setGroupDays] = useState(true);
+  // 'none' = every day gets unique meals; 'pairs' = Mon-Thu, Tue-Fri, Wed-Sat
+  // share meals; 'alternate' = Mon/Wed/Fri share one plan and Tue/Thu/Sat
+  // share another (Sunday always stands alone in every mode).
+  const [dayGroupMode, setDayGroupMode] = useState<'none' | 'pairs' | 'alternate'>('pairs');
   
   // Debug wrapper for setNumberOfDays to track all calls
   const debugSetNumberOfDays = (value: string) => {
@@ -283,6 +293,10 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
   const [showDaySyncDialog, setShowDaySyncDialog] = useState(false);
   const [sourceDayIndex, setSourceDayIndex] = useState<number | null>(null);
   const [targetDayIndex, setTargetDayIndex] = useState<string>('all');
+  // 'whole' copies every meal (original behavior); 'specific' copies only
+  // the meal row indices in syncMealIndices from the source day.
+  const [syncMode, setSyncMode] = useState<'whole' | 'specific'>('whole');
+  const [syncMealIndices, setSyncMealIndices] = useState<Set<number>>(new Set());
   const [showTemplateDialog, setShowTemplateDialog] = useState(false);
   const [editingMealTime, setEditingMealTime] = useState<number | null>(null);
   const [mealTimeEditValue, setMealTimeEditValue] = useState('');
@@ -359,6 +373,25 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
     return baseName;
   };
 
+  // Undo support: every mutator below calls pushHistory() with the plan as
+  // it was *before* that specific edit, right before computing/saving the
+  // new version — called directly from event handlers (not from a render,
+  // reducer, or effect), so it only ever runs exactly once per real user
+  // action.
+  const pushHistory = () => {
+    if (generatedPlan) {
+      setPlanHistory((h) => [...h.slice(-19), generatedPlan]);
+    }
+  };
+
+  const handleUndo = () => {
+    if (planHistory.length === 0) return;
+    const previous = planHistory[planHistory.length - 1];
+    setPlanHistory((h) => h.slice(0, -1));
+    setGeneratedPlan(previous);
+    toast.success('Undid last change');
+  };
+
   // Restore plan from session storage on mount
   useEffect(() => {
     const savedPlan = sessionStorage.getItem(DIET_PLAN_STORAGE_KEY);
@@ -429,6 +462,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
       console.log('🔍 DEBUG: Initializing edit mode:', editModeData);
       setEditingPlanId(editModeData.id);
       setGeneratedPlan({ ...editModeData.data });
+      setPlanHistory([]);
       setOriginalPlanData(editModeData.data);
       setHasGeneratedPlan(true);
       setIsEditMode(true);
@@ -723,7 +757,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
           numberOfDays: parseInt(numberOfDays),
           startDate: startDateString,
           clientId: selectedClientId,
-          groupDays,
+          dayGroupMode,
         },
       });
 
@@ -746,6 +780,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
       };
       
       setGeneratedPlan(planWithStartDate);
+      setPlanHistory([]);
       setHasGeneratedPlan(true);
       toast.success('Diet plan generated successfully!');
     } catch (error: any) {
@@ -847,6 +882,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
   const useTemplate = (template: DietChartTemplate) => {
     const dietPlan = convertTemplateToDietPlan(template);
     setGeneratedPlan(dietPlan);
+    setPlanHistory([]);
     setHasGeneratedPlan(true);
     setShowTemplateOptions(false);
     toast.success('Template loaded successfully!');
@@ -923,8 +959,9 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
 
   const saveEditCell = () => {
     if (!generatedPlan || !editingCell) return;
+    pushHistory();
     const updated = { ...generatedPlan };
-    
+
     // Update specific meal in specific day
     updated.dayGroups = updated.dayGroups.map((dayGroup, dayIndex) =>
       dayIndex === editingCell.dayIdx
@@ -952,6 +989,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
 
   const saveEditGroceryCategory = () => {
     if (!generatedPlan || !editingGroceryCategory) return;
+    pushHistory();
     const updated = { ...generatedPlan };
     
     if (editingGroceryCategory.field === 'category') {
@@ -972,6 +1010,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
   // Meal row management helpers for tabular layout
   const addMealRow = (position?: number) => {
     if (!generatedPlan) return;
+    pushHistory();
     const updated = { ...generatedPlan };
     const newMeal: MealItem = {
       period: 'New Meal',
@@ -999,19 +1038,41 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
 
   const removeMealRow = (mealIdx: number) => {
     if (!generatedPlan) return;
+    pushHistory();
     const updated = { ...generatedPlan };
-    
+
     // Remove meal from all day groups
-    updated.dayGroups = updated.dayGroups.map((g) => 
+    updated.dayGroups = updated.dayGroups.map((g) =>
       ({ ...g, meals: g.meals.filter((_, mi) => mi !== mealIdx) })
     );
-    
+
     setGeneratedPlan(updated);
+  };
+
+  // Remove an entire day (column) from the plan
+  const removeDayGroup = (dayIdx: number) => {
+    if (!generatedPlan) return;
+    if (generatedPlan.dayGroups.length <= 1) {
+      toast.error('A diet plan needs at least one day');
+      return;
+    }
+    const removedLabel = generatedPlan.dayGroups[dayIdx]?.label || 'Day';
+    pushHistory();
+    const updated = { ...generatedPlan };
+    updated.dayGroups = updated.dayGroups.filter((_, i) => i !== dayIdx);
+    setGeneratedPlan(updated);
+
+    // Keep the Duration summary in sync unless the user already overrode it
+    if (!userManuallySetDayCount) {
+      debugSetEditableDayCount(String(updated.dayGroups.length));
+    }
+    toast.success(`${removedLabel} removed`);
   };
 
   // Sync individual meal content across all day groups
   const syncMealAcrossGroups = (mealIdx: number) => {
     if (!generatedPlan) return;
+    pushHistory();
     const updated = { ...generatedPlan };
     const sourceMeal = generatedPlan.dayGroups[0].meals[mealIdx]; // Use first day as source
     
@@ -1029,35 +1090,53 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
     toast.success('Meal synced across all days');
   };
 
-  // Day-wise sync function
-  const syncDayToAnother = (sourceIdx: number, targetIdx: string) => {
+  // Day-wise sync function — mealIndices empty/undefined syncs the whole
+  // day (original behavior); otherwise only those specific meal rows are
+  // copied from the source day, leaving the target's other meals untouched.
+  const syncDayToAnother = (sourceIdx: number, targetIdx: string, mealIndices?: Set<number>) => {
     if (!generatedPlan || sourceIdx === null) return;
-    
+
+    pushHistory();
     const updated = { ...generatedPlan };
     const sourceDay = updated.dayGroups[sourceIdx];
-    
+    const syncWholeDay = !mealIndices || mealIndices.size === 0;
+
+    const applyToTarget = (day: typeof sourceDay) => {
+      if (syncWholeDay) return { ...day, meals: [...sourceDay.meals] };
+      const newMeals = day.meals.map((meal, mi) =>
+        mealIndices!.has(mi) && sourceDay.meals[mi] ? { ...sourceDay.meals[mi] } : meal
+      );
+      return { ...day, meals: newMeals };
+    };
+
+    const mealCountLabel = !syncWholeDay ? `${mealIndices!.size} meal${mealIndices!.size === 1 ? '' : 's'}` : null;
+
     if (targetIdx === 'all') {
       // Sync to all other days
-      updated.dayGroups = updated.dayGroups.map((day, idx) => {
-        if (idx !== sourceIdx) {
-          return { ...day, meals: [...sourceDay.meals] };
-        }
-        return day;
-      });
-      toast.success(`Day ${sourceDay.label} synced to all other days`);
+      updated.dayGroups = updated.dayGroups.map((day, idx) => (idx !== sourceIdx ? applyToTarget(day) : day));
+      toast.success(
+        syncWholeDay
+          ? `Day ${sourceDay.label} synced to all other days`
+          : `${mealCountLabel} from ${sourceDay.label} synced to all other days`
+      );
     } else {
       // Sync to specific day
       const targetIdxNum = parseInt(targetIdx);
       if (targetIdxNum !== sourceIdx && targetIdxNum < updated.dayGroups.length) {
-        updated.dayGroups[targetIdxNum] = { ...updated.dayGroups[targetIdxNum], meals: [...sourceDay.meals] };
-        toast.success(`Day ${sourceDay.label} synced to ${updated.dayGroups[targetIdxNum].label}`);
+        updated.dayGroups[targetIdxNum] = applyToTarget(updated.dayGroups[targetIdxNum]);
+        toast.success(
+          syncWholeDay
+            ? `Day ${sourceDay.label} synced to ${updated.dayGroups[targetIdxNum].label}`
+            : `${mealCountLabel} from ${sourceDay.label} synced to ${updated.dayGroups[targetIdxNum].label}`
+        );
       }
     }
-    
+
     setGeneratedPlan(updated);
     setShowDaySyncDialog(false);
     setSourceDayIndex(null);
     setTargetDayIndex('all');
+    setSyncMealIndices(new Set());
   };
 
   const startEditField = (field: string, value: string) => {
@@ -1067,6 +1146,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
 
   const saveEditField = () => {
     if (!generatedPlan || !editingField) return;
+    pushHistory();
     setGeneratedPlan({ ...generatedPlan, [editingField]: editFieldValue });
     setEditingField(null);
   };
@@ -1080,6 +1160,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
 
   const saveImportantNotes = () => {
     if (!generatedPlan) return;
+    pushHistory();
     const updated = { ...generatedPlan };
     updated.importantNotes = importantNotesValue.split('\n').filter(note => note.trim());
     setGeneratedPlan(updated);
@@ -1133,6 +1214,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
     };
     
     setGeneratedPlan(updatedPlan);
+    setPlanHistory([]);
     setHasGeneratedPlan(true);
     setShowReuseOptions(false);
     setEditSource('reuse');
@@ -1349,7 +1431,8 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
     const match = mealTimeEditValue.match(/^(.+?)\s*\((.+?)\)$/);
     if (match) {
       const [, period, time] = match;
-      
+
+      pushHistory();
       // Update all day groups with the new period and time
       const updatedPlan = { ...generatedPlan };
       updatedPlan.dayGroups = updatedPlan.dayGroups.map(dayGroup => ({
@@ -1382,6 +1465,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
     setEditSource(null);
     setOriginalPlanData(null);
     setGeneratedPlan(null);
+    setPlanHistory([]);
     setHasGeneratedPlan(false);
     setCustomTitle('');
     setEditingField(null);
@@ -1621,7 +1705,6 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
       console.error('Failed to load logo:', e);
     }
 
-    const escapeHtml = (str: string) => (str || '').replace(/\n/g, '<br/>');
     const escapePlainText = (str: string) => (str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
     // Format date from yyyy-mm-dd to dd-mm-yyyy
@@ -1682,31 +1765,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
         }
       : generatedPlan;
 
-    const dayGroupTables = effectivePlan.dayGroups.map(group => `
-      <h3 style="font-size: 14px; color: #5a7a32; font-weight: 700; margin: 18px 0 8px; padding-bottom: 4px; border-bottom: 1px solid #d4e4bc;">${group.label}${group.dates ? ` <span style="font-size: 12px; color: #666; font-weight: normal;">(${group.dates})</span>` : ''}</h3>
-      <table>
-        <thead>
-          <tr>
-            <th style="width: 13%;">Period</th>
-            <th style="width: 8%;">Time</th>
-            <th style="width: 34%;">Food Plan</th>
-            <th style="width: 30%;">Alternative</th>
-            <th style="width: 15%;">Notes</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${group.meals.map(meal => `
-            <tr>
-              <td class="period-cell">${meal.period}</td>
-              <td class="time-cell">${meal.time}</td>
-              <td class="food-cell">${escapeHtml(meal.foodPlan)}</td>
-              <td class="food-cell" style="color: #666; font-style: italic;">${escapeHtml(meal.alternative || '-')}</td>
-              <td class="notes-cell">${escapeHtml(meal.notes)}</td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
-    `).join('');
+    const dayGroupTables = buildMealTimeGridHtml(effectivePlan.dayGroups);
 
     const content = `<!DOCTYPE html>
 <html>
@@ -1719,7 +1778,6 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
     .header-logo { width: 80px; height: auto; margin-bottom: 10px; }
     .header h1 { color: #5a7a32; font-size: 20px; margin-bottom: 5px; }
     .header p { color: #666; font-size: 12px; }
-    .week-badge { display: inline-block; background: #5a7a32; color: white; padding: 3px 8px; border-radius: 12px; font-size: 10px; margin-left: 10px; }
     .client-details { background: #f0f7ff; border: 1px solid #b3d1ff; border-radius: 8px; padding: 15px; margin-bottom: 20px; }
     .client-details h3 { color: #1a5fb4; font-size: 14px; margin-bottom: 10px; }
     .client-details-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; font-size: 10px; }
@@ -1773,10 +1831,8 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
 <body>
   <div class="header">
     <img src="${logoDataUrl}" alt="Vitazia Wellness Logo" class="header-logo" />
-    <h1>Week ${getEffectiveWeekNumber()} plan for ${clientDetails.name}</h1>
-    <p>Personalized Diet Plan for ${clientDetails.name}
-      <span class="week-badge">${getFullPlanName()}</span>
-    </p>
+    <h1>Diet Plan for ${clientDetails.name}</h1>
+    <p>Personalized Diet Plan for ${clientDetails.name}</p>
   </div>
 
   <!-- Client KYC Details -->
@@ -1792,14 +1848,8 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
       <div><span>Goal:</span> ${clientDetails.goal || 'Not specified'}</div>
       <div><span>Diet Preference:</span> ${clientDetails.dietPreference || 'Not specified'}</div>
       <div><span>Date:</span> ${getDateRange()}</div>
-      <div><span>Week:</span> Week ${getEffectiveWeekNumber()}</div>
       <div><span>Duration:</span> ${editableDayCount || '7'} days</div>
     </div>
-    ${clientDetails.healthConditions.length > 0 ? `
-    <div class="health-conditions">
-      <h4>Health Conditions:</h4>
-      ${clientDetails.healthConditions.map(condition => `<span class="condition-badge">${condition}</span>`).join('')}
-    </div>` : ''}
   </div>
 
 
@@ -1812,36 +1862,6 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
   </div>` : ''}
 
   ${dayGroupTables}
-
-  <h3 class="section-title">Additional Guidelines</h3>
-  
-  <div class="serving-size">
-    <strong>Serving Size:</strong> ${generatedPlan.servingSize || '1 bowl is 250ml, 1 cup 150ml, 1 katori 100ml'}
-  </div>
-
-  ${generatedPlan.oilGuidelines ? `
-  <div>
-    <h4 style="font-size: 11px; color: #333; margin-bottom: 6px;">Use of Oils:</h4>
-    <div class="oil-grid">
-      <div class="oil-card">
-        <h4>Cooking - Group A</h4>
-        <ul style="list-style:none;padding:0;">${(generatedPlan.oilGuidelines.cooking?.groupA || []).map(o => `<li>- ${o}</li>`).join('')}</ul>
-      </div>
-      <div class="oil-card">
-        <h4>Cooking - Group B</h4>
-        <ul style="list-style:none;padding:0;">${(generatedPlan.oilGuidelines.cooking?.groupB || []).map(o => `<li>- ${o}</li>`).join('')}</ul>
-      </div>
-      <div class="oil-card">
-        <h4>Raw/Topping</h4>
-        <ul style="list-style:none;padding:0;">${(generatedPlan.oilGuidelines.raw || []).map(o => `<li>- ${o}</li>`).join('')}</ul>
-      </div>
-      <div class="oil-card">
-        <h4>Deep Frying</h4>
-        <ul style="list-style:none;padding:0;">${(generatedPlan.oilGuidelines.deepFrying || []).map(o => `<li>- ${o}</li>`).join('')}</ul>
-      </div>
-    </div>
-    <p class="oil-note">${generatedPlan.oilGuidelines.note || ''}</p>
-  </div>` : ''}
 
   ${generatedPlan.importantNotes?.length ? `
   <div class="important-notes">
@@ -1981,6 +2001,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                 onClick={() => {
                   setShowClearConfirmation(false);
                   setGeneratedPlan(null);
+                  setPlanHistory([]);
                   setHasGeneratedPlan(false);
                   sessionStorage.removeItem(DIET_PLAN_STORAGE_KEY);
                   sessionStorage.removeItem(DIET_PLAN_CLIENT_KEY);
@@ -2151,12 +2172,30 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
         </div>
       )}
 
-      {/* Day Sync Dialog */}
-      {showDaySyncDialog && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg p-6 max-w-md mx-4">
-            <h3 className="text-lg font-semibold mb-4">Sync Day Meal Plan</h3>
-            
+      {/* Day Sync Dialog — a real Radix Dialog rather than a hand-rolled
+          "fixed" div. Radix dialogs compose correctly when nested (this
+          component itself is sometimes opened inside another Dialog, e.g.
+          from Saved Plans' "Edit" flow): the inner dialog's own focus trap
+          and outside-click handling correctly take over while it's open,
+          so it centers on the real viewport AND stays fully interactive,
+          without needing a manual portal + outside-click workaround. */}
+      <Dialog
+        open={showDaySyncDialog}
+        onOpenChange={(open) => {
+          if (!open) {
+            setShowDaySyncDialog(false);
+            setSourceDayIndex(null);
+            setTargetDayIndex('all');
+            setSyncMode('whole');
+            setSyncMealIndices(new Set());
+          }
+        }}
+      >
+        <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Sync Day Meal Plan</DialogTitle>
+          </DialogHeader>
+
             <div className="space-y-4">
               <div>
                 <Label className="text-sm font-medium">Source Day</Label>
@@ -2184,50 +2223,100 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                 </Select>
               </div>
 
+              <div>
+                <Label className="text-sm font-medium">What to Sync</Label>
+                <RadioGroup
+                  value={syncMode}
+                  onValueChange={(v) => setSyncMode(v as 'whole' | 'specific')}
+                  className="mt-2"
+                >
+                  <div className="flex items-center gap-2">
+                    <RadioGroupItem value="whole" id="sync-whole" />
+                    <Label htmlFor="sync-whole" className="font-normal cursor-pointer">Entire day (every meal)</Label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <RadioGroupItem value="specific" id="sync-specific" />
+                    <Label htmlFor="sync-specific" className="font-normal cursor-pointer">Specific meal(s) only</Label>
+                  </div>
+                </RadioGroup>
+              </div>
+
+              {syncMode === 'specific' && sourceDayIndex !== null && (
+                <div className="border rounded-lg p-2 space-y-1 max-h-40 overflow-y-auto">
+                  {generatedPlan?.dayGroups[sourceDayIndex]?.meals.map((meal, mi) => (
+                    <div key={mi} className="flex items-center gap-2 py-0.5">
+                      <Checkbox
+                        id={`sync-meal-${mi}`}
+                        checked={syncMealIndices.has(mi)}
+                        onCheckedChange={(checked) => {
+                          setSyncMealIndices((prev) => {
+                            const next = new Set(prev);
+                            if (checked) next.add(mi); else next.delete(mi);
+                            return next;
+                          });
+                        }}
+                      />
+                      <Label htmlFor={`sync-meal-${mi}`} className="font-normal cursor-pointer text-sm">
+                        {meal.period}{meal.time ? ` - ${meal.time}` : ''}
+                      </Label>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               <div className="bg-blue-50 p-3 rounded-lg">
                 <p className="text-xs text-blue-700">
-                  {targetDayIndex === 'all' 
-                    ? "This will copy the entire meal plan from this day to all other days, replacing their current meals."
-                    : `This will copy the entire meal plan from this day to the selected day, replacing its current meals.`
+                  {syncMode === 'whole'
+                    ? (targetIdx => targetIdx === 'all'
+                        ? "This will copy the entire meal plan from this day to all other days, replacing their current meals."
+                        : "This will copy the entire meal plan from this day to the selected day, replacing its current meals.")(targetDayIndex)
+                    : syncMealIndices.size === 0
+                      ? 'Select at least one meal above to sync.'
+                      : (targetIdx => targetIdx === 'all'
+                          ? `This will copy the selected ${syncMealIndices.size} meal(s) from this day to all other days, leaving their other meals unchanged.`
+                          : `This will copy the selected ${syncMealIndices.size} meal(s) from this day to the selected day, leaving its other meals unchanged.`)(targetDayIndex)
                   }
                 </p>
               </div>
             </div>
 
             <div className="flex gap-3 justify-end mt-6">
-              <Button 
-                variant="outline" 
+              <Button
+                variant="outline"
                 onClick={() => {
                   setShowDaySyncDialog(false);
                   setSourceDayIndex(null);
                   setTargetDayIndex('all');
+                  setSyncMode('whole');
+                  setSyncMealIndices(new Set());
                 }}
               >
                 Cancel
               </Button>
-              <Button 
-                onClick={() => sourceDayIndex !== null && syncDayToAnother(sourceDayIndex, targetDayIndex)}
+              <Button
+                onClick={() => sourceDayIndex !== null && syncDayToAnother(sourceDayIndex, targetDayIndex, syncMode === 'specific' ? syncMealIndices : undefined)}
                 className="bg-blue-600 hover:bg-blue-700"
+                disabled={syncMode === 'specific' && syncMealIndices.size === 0}
               >
                 <Copy className="h-4 w-4 mr-2" />
-                Sync Day
+                {syncMode === 'whole' ? 'Sync Day' : 'Sync Selected Meals'}
               </Button>
             </div>
-          </div>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
 
       <Card className="p-6 mb-6 border-primary/20">
       <div className="flex items-center justify-between mb-6">
         <h3 className="text-lg font-semibold text-secondary-foreground">Generate AI Diet Plan</h3>
         <Button variant="ghost" onClick={() => {
-          setIsOpen(false); 
+          setIsOpen(false);
           setGeneratedPlan(null);
+          setPlanHistory([]);
           setHasGeneratedPlan(false);
           sessionStorage.removeItem(DIET_PLAN_STORAGE_KEY);
           sessionStorage.removeItem(DIET_PLAN_CLIENT_KEY);
-          setSelectedClientId(''); 
-          setSelectedClient(null); 
+          setSelectedClientId('');
+          setSelectedClient(null);
           setCustomPrompt(''); 
           debugSetNumberOfDays('7');
         }}>
@@ -2302,20 +2391,27 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">
-                {groupDays
-                  ? (parseInt(numberOfDays) >= 4 ? 'Days will be paired: Mon-Thu, Tue-Fri, Wed-Sat' : 'Each day will have unique meals')
-                  : 'Every day will have its own unique meals, no pairing'}
+                {dayGroupMode === 'pairs' && (parseInt(numberOfDays) >= 4 ? 'Days will be paired: Mon-Thu, Tue-Fri, Wed-Sat' : 'Each day will have unique meals')}
+                {dayGroupMode === 'alternate' && 'Mon/Wed/Fri share one plan, Tue/Thu/Sat share another, Sunday is unique'}
+                {dayGroupMode === 'none' && 'Every day will have its own unique meals, no grouping'}
               </p>
             </div>
 
-            <div className="flex items-center justify-between rounded-lg border p-3">
-              <div className="space-y-0.5">
-                <Label htmlFor="group-days-toggle">Group Similar Days</Label>
-                <p className="text-xs text-muted-foreground">
-                  When on, days like Mon &amp; Thu share the same meals. Turn off for a unique plan every day.
-                </p>
-              </div>
-              <Switch id="group-days-toggle" checked={groupDays} onCheckedChange={setGroupDays} />
+            <div className="space-y-2">
+              <Label htmlFor="day-grouping-mode">Day Grouping</Label>
+              <Select value={dayGroupMode} onValueChange={(v) => setDayGroupMode(v as 'none' | 'pairs' | 'alternate')}>
+                <SelectTrigger id="day-grouping-mode">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="bg-popover z-50">
+                  <SelectItem value="none">No grouping — unique meals every day</SelectItem>
+                  <SelectItem value="pairs">Paired days — Mon-Thu, Tue-Fri, Wed-Sat</SelectItem>
+                  <SelectItem value="alternate">Alternate days — Mon/Wed/Fri, Tue/Thu/Sat</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                Sunday always gets its own unique meals, in every mode.
+              </p>
             </div>
 
             <div className="space-y-2">
@@ -2756,7 +2852,20 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                   </div>
                 </div>
               </div>
-              
+
+              <div className="flex justify-end mb-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleUndo}
+                  disabled={planHistory.length === 0}
+                  title={planHistory.length === 0 ? 'Nothing to undo' : 'Undo last change'}
+                >
+                  <Undo2 className="h-3.5 w-3.5 mr-1" />
+                  Undo
+                </Button>
+              </div>
+
               <div className="border rounded-lg overflow-x-auto">
                 <table className="w-full text-sm min-w-[800px]">
                   <thead>
@@ -2765,15 +2874,30 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                       {generatedPlan.dayGroups.map((group, dayIdx) => (
                         <th key={dayIdx} className="text-left p-2 font-semibold text-xs min-w-[150px]">
                           <div className="space-y-1">
-                            <div>{group.label}</div>
+                            <div className="flex items-center justify-between gap-1">
+                              <span>{group.label}</span>
+                              {generatedPlan.dayGroups.length > 1 && (
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-5 w-5 shrink-0 text-warning-foreground hover:bg-destructive hover:text-destructive-foreground"
+                                  onClick={() => removeDayGroup(dayIdx)}
+                                  title={`Remove ${group.label}`}
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </Button>
+                              )}
+                            </div>
                             {generatedPlan.dayGroups.length > 1 && (
-                              <Button 
-                                size="sm" 
-                                variant="ghost" 
+                              <Button
+                                size="sm"
+                                variant="ghost"
                                 className="h-5 px-1 text-xs text-warning-foreground hover:bg-warning-foreground/10"
                                 onClick={() => {
                                   setSourceDayIndex(dayIdx);
                                   setTargetDayIndex('all');
+                                  setSyncMode('whole');
+                                  setSyncMealIndices(new Set());
                                   setShowDaySyncDialog(true);
                                 }}
                                 title={`Sync ${group.label} to other days`}
@@ -2811,6 +2935,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                                       return dates.length > 0 ? dates : undefined;
                                     })()}
                                     onSelect={(selectedDates) => {
+                                      pushHistory();
                                       // Debug: Log raw selectedDates first
                                       console.log('Raw selectedDates:', selectedDates);
                                       console.log('Raw selectedDates type:', typeof selectedDates);
@@ -2977,6 +3102,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                                               <button
                                                 onClick={(e) => {
                                                   e.stopPropagation();
+                                                  pushHistory();
                                                   // Remove this date
                                                   console.log(`Removing date at index ${index}:`, dates[index]);
                                                   const remainingDates = dates.filter((_, i) => i !== index);
@@ -3563,8 +3689,9 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                 </>
               )}
               
-              <Button variant="outline" onClick={() => { 
+              <Button variant="outline" onClick={() => {
                 setGeneratedPlan(null);
+                setPlanHistory([]);
                 setHasGeneratedPlan(false);
                 sessionStorage.removeItem(DIET_PLAN_STORAGE_KEY);
                 sessionStorage.removeItem(DIET_PLAN_CLIENT_KEY);
