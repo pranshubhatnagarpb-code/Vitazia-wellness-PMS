@@ -39,9 +39,19 @@ serve(async (req) => {
     const { client_id, password } = body;
     let { email, phone } = body;
 
-    if (!client_id || !password || password.length < 6) {
+    if (!client_id) {
       return new Response(
-        JSON.stringify({ error: "client_id and a password (min 6 chars) are required" }),
+        JSON.stringify({ error: "client_id is required" }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    // A password is only mandatory the first time portal access is created
+    // for a client (an existing portal link can be re-synced — e.g. after
+    // adding an email that was missing at enable time — without resetting
+    // their password). Whenever one IS supplied, it still has to be valid.
+    if (password && password.length < 6) {
+      return new Response(
+        JSON.stringify({ error: "Password must be at least 6 characters" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
@@ -83,16 +93,22 @@ serve(async (req) => {
     let authUserId: string | null = existingLink?.user_id ?? null;
 
     if (authUserId) {
-      // Update existing user's password (and sync email/phone)
-      const updates: any = { password };
+      // Sync email/phone onto the existing auth user, and the password too
+      // if one was supplied (e.g. a deliberate password reset) — but a
+      // plain resync (adding an email that was missing when portal access
+      // was first enabled) doesn't need to touch the password at all.
+      const updates: any = {};
+      if (password) updates.password = password;
       if (email) updates.email = email;
       if (phone) updates.phone = phone;
-      const { error: updErr } = await admin.auth.admin.updateUserById(authUserId, updates);
-      if (updErr) {
-        return new Response(JSON.stringify({ error: `Failed to update auth user: ${updErr.message}` }), {
-          status: 400,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
+      if (Object.keys(updates).length > 0) {
+        const { error: updErr } = await admin.auth.admin.updateUserById(authUserId, updates);
+        if (updErr) {
+          return new Response(JSON.stringify({ error: `Failed to update auth user: ${updErr.message}` }), {
+            status: 400,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
       }
       // Re-activate link
       await admin
@@ -100,6 +116,14 @@ serve(async (req) => {
         .update({ is_active: true })
         .eq("id", existingLink!.id);
     } else {
+      // Creating portal access for the first time always needs a password.
+      if (!password || password.length < 6) {
+        return new Response(
+          JSON.stringify({ error: "A password (min 6 chars) is required to enable portal access for the first time" }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
       // Try to find any existing auth user with same email
       let foundUserId: string | null = null;
       if (email) {

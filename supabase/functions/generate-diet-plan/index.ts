@@ -216,7 +216,6 @@ Each day-group should have DIFFERENT meals from the others to provide variety. D
 Your response must be a valid JSON object with exactly this structure:
 {
   "planName": "Food Plan for [Client Name]",
-  "introMessage": "A personalized 2-3 sentence message about the food plan.",
   "affirmations": ["3 positive health affirmations"],
   "startDate": "${effectiveStartDate}",
   "editable": true,
@@ -234,7 +233,6 @@ ${groupJsonExamples}
     "note": "All oils must be unrefined/cold pressed. Total should not exceed 4-5 tsp a day."
   },
   "importantNotes": ["List of 3-5 important dietary notes"],
-  "disclaimer": "Standard nutrition coaching disclaimer",
   "skinCareTips": "Tips based on skin type",
   "hairCareTips": "Tips based on hair type",
   "healthNotes": "Notes for health conditions",
@@ -319,6 +317,11 @@ Create a comprehensive food plan covering ${numberOfDays} days starting from ${e
       console.error("Failed to parse AI response:", content);
       throw new Error("Failed to parse diet plan from AI response");
     }
+
+    // No longer part of the requested schema, but strip them defensively in
+    // case the model still includes them anyway.
+    delete dietPlan.introMessage;
+    delete dietPlan.disclaimer;
 
     return new Response(
       JSON.stringify({ dietPlan }),

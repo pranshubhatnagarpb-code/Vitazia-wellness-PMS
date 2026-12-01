@@ -527,9 +527,6 @@ const PlanDetailView = ({ plan }: { plan: any }) => {
         {aiData?.hairCareTips && (
           <div><h4 className="font-semibold mb-1">Hair Care Tips</h4><p className="text-sm text-muted-foreground">{aiData.hairCareTips}</p></div>
         )}
-        {aiData?.disclaimer && (
-          <p className="text-xs text-muted-foreground italic mt-2">{aiData.disclaimer}</p>
-        )}
       </div>
     );
   }

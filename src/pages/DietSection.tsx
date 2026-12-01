@@ -9,11 +9,13 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Home, ChevronRight, Download, Mail, Plus, Trash2, ClipboardList, FilePlus } from 'lucide-react';
 import { useDietOptions, DietOption } from '@/hooks/useDietOptions';
+import { useMealRecipeSummaries } from '@/hooks/useMealRecipes';
 import { useActiveClients } from '@/hooks/useClients';
 import { useCreateDietPlan } from '@/hooks/useDietPlans';
 import { toast } from 'sonner';
 import { AIDietPlanGenerator } from '@/components/diet/AIDietPlanGenerator';
 import { ImportDietPlanDialog } from '@/components/diet/ImportDietPlanDialog';
+import { MealOptionCombobox } from '@/components/diet/MealOptionCombobox';
 import SavedDietPlans from '@/components/diet/SavedDietPlans';
 
 interface DayPlan {
@@ -48,6 +50,7 @@ const DietSection = () => {
   ]);
 
   const { data: dietOptions = [], isLoading: optionsLoading } = useDietOptions();
+  const { data: mealRecipes = [] } = useMealRecipeSummaries();
   const { data: clients = [], isLoading: clientsLoading } = useActiveClients();
   const createDietPlan = useCreateDietPlan();
 
@@ -371,55 +374,47 @@ const DietSection = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
                   <div className="space-y-2">
                     <Label>Breakfast</Label>
-                    <Select value={plan.breakfast} onValueChange={(val) => updateDayPlan(plan.id, 'breakfast', val)}>
-                      <SelectTrigger><SelectValue placeholder="Select breakfast" /></SelectTrigger>
-                      <SelectContent>
-                        {breakfastOptions.map((opt) => (
-                          <SelectItem key={opt.id} value={opt.id}>
-                            {opt.name} ({opt.calories} kcal) {!opt.is_vegetarian && '🍗'}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <MealOptionCombobox
+                      mealType="breakfast"
+                      placeholder="Select breakfast"
+                      value={plan.breakfast}
+                      onChange={(val) => updateDayPlan(plan.id, 'breakfast', val)}
+                      options={breakfastOptions}
+                      recipes={mealRecipes}
+                    />
                   </div>
                   <div className="space-y-2">
                     <Label>Lunch</Label>
-                    <Select value={plan.lunch} onValueChange={(val) => updateDayPlan(plan.id, 'lunch', val)}>
-                      <SelectTrigger><SelectValue placeholder="Select lunch" /></SelectTrigger>
-                      <SelectContent>
-                        {lunchOptions.map((opt) => (
-                          <SelectItem key={opt.id} value={opt.id}>
-                            {opt.name} ({opt.calories} kcal) {!opt.is_vegetarian && '🍗'}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <MealOptionCombobox
+                      mealType="lunch"
+                      placeholder="Select lunch"
+                      value={plan.lunch}
+                      onChange={(val) => updateDayPlan(plan.id, 'lunch', val)}
+                      options={lunchOptions}
+                      recipes={mealRecipes}
+                    />
                   </div>
                   <div className="space-y-2">
                     <Label>Snacks</Label>
-                    <Select value={plan.snacks} onValueChange={(val) => updateDayPlan(plan.id, 'snacks', val)}>
-                      <SelectTrigger><SelectValue placeholder="Select snacks" /></SelectTrigger>
-                      <SelectContent>
-                        {snacksOptions.map((opt) => (
-                          <SelectItem key={opt.id} value={opt.id}>
-                            {opt.name} ({opt.calories} kcal)
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <MealOptionCombobox
+                      mealType="snacks"
+                      placeholder="Select snacks"
+                      value={plan.snacks}
+                      onChange={(val) => updateDayPlan(plan.id, 'snacks', val)}
+                      options={snacksOptions}
+                      recipes={mealRecipes}
+                    />
                   </div>
                   <div className="space-y-2">
                     <Label>Dinner</Label>
-                    <Select value={plan.dinner} onValueChange={(val) => updateDayPlan(plan.id, 'dinner', val)}>
-                      <SelectTrigger><SelectValue placeholder="Select dinner" /></SelectTrigger>
-                      <SelectContent>
-                        {dinnerOptions.map((opt) => (
-                          <SelectItem key={opt.id} value={opt.id}>
-                            {opt.name} ({opt.calories} kcal) {!opt.is_vegetarian && '🍗'}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <MealOptionCombobox
+                      mealType="dinner"
+                      placeholder="Select dinner"
+                      value={plan.dinner}
+                      onChange={(val) => updateDayPlan(plan.id, 'dinner', val)}
+                      options={dinnerOptions}
+                      recipes={mealRecipes}
+                    />
                   </div>
                 </div>
 

@@ -1788,8 +1788,6 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
     .condition-badge { display: inline-block; background: #e3f2fd; color: #1976d2; padding: 2px 6px; border-radius: 10px; font-size: 9px; margin-right: 4px; margin-bottom: 4px; }
     .client-notes { margin-top: 10px; }
     .client-notes h4 { font-size: 10px; margin-bottom: 5px; color: #555; }
-    .intro { background: #f9f9f9; padding: 15px; border-radius: 8px; margin-bottom: 20px; border-left: 4px solid #5a7a32; }
-    .intro p { margin: 0; font-style: italic; }
     .section-title { color: #5a7a32; font-size: 16px; font-weight: bold; margin: 25px 0 15px 0; border-bottom: 1px solid #d4e4bc; padding-bottom: 5px; }
     table { width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 10px; }
     th { background: #5a7a32; color: white; padding: 8px; text-align: left; font-weight: bold; }
@@ -1819,7 +1817,6 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
     .tip-card { background: #f8f9fa; border: 1px solid #dee2e6; border-radius: 5px; padding: 10px; }
     .tip-card h4 { font-size: 11px; margin-bottom: 5px; color: #495057; }
     .tip-card p { font-size: 9px; margin: 0; }
-    .disclaimer { background: #f8f9fa; border: 1px solid #dee2e6; border-radius: 5px; padding: 10px; margin-top: 20px; font-size: 9px; font-style: italic; color: #6c757d; }
     .footer { text-align: center; margin-top: 30px; padding-top: 15px; border-top: 1px solid #ddd; font-size: 9px; color: #999; }
     @media print {
       body { padding: 15px; }
@@ -1900,11 +1897,6 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
       <p>${generatedPlan.supplements || 'No supplements specified'}</p>
     </div>
   </div>
-
-  ${generatedPlan.disclaimer ? `
-  <div class="disclaimer">
-    <strong>Disclaimer:</strong> ${generatedPlan.disclaimer}
-  </div>` : ''}
 
   ${(await (async () => {
     const [recipes, affiliates] = await Promise.all([

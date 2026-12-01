@@ -200,20 +200,6 @@ function calculateAge(dateOfBirth: string): number | string {
   return age;
 }
 
-function escapeHtml(str: string): string {
-  return str.replace(/\n/g, '<br/>');
-}
-
-// Plans created from an imported Excel template used to carry the
-// template's own "Imported from ... (tab: ...)" metadata note straight into
-// introMessage, which then showed up on the client-facing PDF. New plans no
-// longer get this (see convertTemplateToDietPlan), but plans saved before
-// that fix still have it stored — so it's filtered out here at render time
-// rather than requiring a database migration to clean up old rows.
-function isImportProvenanceNote(message: string): boolean {
-  return /^imported from ["']/i.test(message.trim());
-}
-
 // ---------------------------------------------------------------------------
 // Meal-time grid — pivots a plan's dayGroups (one table per day, meal
 // periods as rows) into a single table with meal periods as columns and one
@@ -355,8 +341,6 @@ export function buildDietPlanHtml(
     .condition-badge { display: inline-block; background: #e3f2fd; color: #1976d2; padding: 2px 6px; border-radius: 10px; font-size: 9px; margin-right: 4px; margin-bottom: 4px; }
     .client-notes { margin-top: 10px; }
     .client-notes h4 { font-size: 10px; margin-bottom: 5px; color: #475569; }
-    .intro { background: #f0fdff; padding: 15px; border-radius: 8px; margin-bottom: 20px; border-left: 4px solid #00a896; }
-    .intro p { margin: 0; font-style: italic; }
     .section-title { color: #00a896; font-size: 16px; font-weight: bold; margin: 25px 0 15px 0; border-bottom: 1px solid #b3e5e0; padding-bottom: 5px; }
     table { width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 10px; }
     th { background: #00a896; color: white; padding: 8px; text-align: left; font-weight: bold; }
@@ -398,11 +382,6 @@ export function buildDietPlanHtml(
     </div>
   </div>
 
-  ${aiData.introMessage && !isImportProvenanceNote(aiData.introMessage) ? `
-  <div class="intro">
-    <p>${escapeHtml(aiData.introMessage)}</p>
-  </div>` : ''}
-
   ${(aiData.affirmations?.length ?? 0) > 0 ? `
   <div class="affirmations">
     <h3>Positive Affirmations for ${clientDetails.name}:</h3>
@@ -441,11 +420,6 @@ export function buildDietPlanHtml(
         </div>
       `).join('')}
     </div>
-  </div>` : ''}
-
-  ${aiData.disclaimer ? `
-  <div class="important-notes">
-    <p><strong>Disclaimer:</strong> ${aiData.disclaimer}</p>
   </div>` : ''}
 
   ${recipes.length > 0 ? `
@@ -556,7 +530,6 @@ function buildRichAIPlanHtml(
   affiliateProducts: Array<{ product_name: string; link: string }>,
   logoDataUrl: string,
 ): string {
-  const esc = (s: string) => (s || '').replace(/\n/g, '<br/>');
   const escapePlain = (s: string) =>
     (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -622,7 +595,6 @@ function buildRichAIPlanHtml(
     .client-grid div{margin-bottom:5px}
     .client-grid span{font-weight:bold;color:#555}
     .condition-badge{display:inline-block;background:#e3f2fd;color:#1976d2;padding:2px 6px;border-radius:10px;font-size:9px;margin-right:4px;margin-bottom:4px}
-    .intro{background:#f9f9f9;padding:15px;border-radius:8px;margin-bottom:20px;border-left:4px solid #5a7a32}
     .affirmations{background:#fef9e7;padding:15px;border-radius:8px;margin-bottom:20px;border-left:4px solid #f39c12}
     .affirmations h3{color:#f39c12;font-size:14px;margin-bottom:10px}
     .affirmations ul{margin-left:20px}
@@ -651,7 +623,6 @@ function buildRichAIPlanHtml(
     .tip-card h4{font-size:11px;margin-bottom:5px;color:#495057}
     .tip-card p{font-size:9px;margin:0}
     .section-title{color:#5a7a32;font-size:16px;font-weight:bold;margin:25px 0 15px;border-bottom:1px solid #d4e4bc;padding-bottom:5px}
-    .disclaimer{background:#f8f9fa;border:1px solid #dee2e6;border-radius:5px;padding:10px;margin-top:20px;font-size:9px;font-style:italic;color:#6c757d}
     .footer{text-align:center;margin-top:30px;padding-top:15px;border-top:1px solid #ddd;font-size:9px;color:#999}
     @media print{body{padding:15px}}
   </style>
@@ -678,8 +649,6 @@ function buildRichAIPlanHtml(
       <div><span>Duration:</span> ${planMeta.duration} days</div>
     </div>
   </div>
-
-  ${aiData.introMessage && !isImportProvenanceNote(aiData.introMessage) ? `<div class="intro"><p>${esc(aiData.introMessage)}</p></div>` : ''}
 
   ${(aiData.affirmations?.length ?? 0) > 0 ? `
   <div class="affirmations">
@@ -711,8 +680,6 @@ function buildRichAIPlanHtml(
     ${aiData.healthNotes ? `<div class="tip-card"><h4>🏥 Health Notes</h4><p>${aiData.healthNotes}</p></div>` : ''}
     <div class="tip-card"><h4>💊 Recommended Supplements</h4><p>${aiData.supplements ?? 'No supplements specified'}</p></div>
   </div>
-
-  ${aiData.disclaimer ? `<div class="disclaimer"><strong>Disclaimer:</strong> ${aiData.disclaimer}</div>` : ''}
 
   ${recipesHtml}
   ${affiliateHtml}

@@ -183,7 +183,7 @@ export const useCreateClient = () => {
 
 export const useUpdateClient = () => {
   const queryClient = useQueryClient();
-  
+
   return useMutation({
     mutationFn: async ({ id, ...client }: Partial<ClientInput> & { id: string }) => {
       const { data, error } = await supabase
@@ -192,8 +192,27 @@ export const useUpdateClient = () => {
         .eq('id', id)
         .select()
         .single();
-      
+
       if (error) throw error;
+
+      // If this edit touched email/phone and the client already has portal
+      // access, sync those onto their actual login credentials too — the
+      // clients table and the Supabase auth user are separate records, so
+      // e.g. adding an email that was missing when portal access was first
+      // enabled would otherwise update the client's profile but silently
+      // leave them unable to log in with it. No password is sent, so this
+      // never touches/resets what they already log in with.
+      if ((client.email !== undefined || client.phone !== undefined) && data?.portal_access_enabled) {
+        supabase.functions
+          .invoke('enable-portal-access', {
+            body: { client_id: id, email: data.email, phone: data.phone },
+          })
+          .catch(() => {
+            // Best-effort sync — the client record update itself already
+            // succeeded, so a sync failure here shouldn't block the save.
+          });
+      }
+
       return data;
     },
     onSuccess: () => {
