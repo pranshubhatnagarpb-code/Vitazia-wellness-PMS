@@ -701,7 +701,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
 
     return {
       name: selectedClient.name,
-      goal: selectedClient.goal as 'weight_loss' | 'weight_gain' | 'maintain',
+      goal: selectedClient.goal,
       height: selectedClient.height,
       weight: selectedClient.weight,
       age: calculateAge(selectedClient.date_of_birth),

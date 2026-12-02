@@ -23,12 +23,42 @@ import { ServiceRenewalHistory } from '@/components/clients/ServiceRenewalHistor
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+// Intake form's own "primary goal" options (wellness-intake-hub-main) — a
+// different field (intake_submissions) from clients.goal below, with its
+// own unrelated value domain, so it keeps its own label map.
 const GOAL_LABELS: Record<string, string> = {
   weight_loss: 'Weight Loss', weight_gain: 'Weight Gain', muscle_gain: 'Muscle Gain',
   energy: 'More Energy', gut_health: 'Gut Health', hormonal_balance: 'Hormonal Balance',
   sports_performance: 'Sports Performance', manage_medical_condition: 'Manage Condition',
   general_wellness: 'General Wellness',
 };
+// clients.goal — the program name a client is enrolled in. Must match the
+// `goals` list in components/clients/ClientFormDialog.tsx exactly, since
+// both edit the same column.
+const CLIENT_PROGRAM_NAMES = [
+  '12 WEEKS GROUP WEIGHT LOSS CHALLENGE',
+  'Corporate Seminar',
+  'Corporate wellness challenge',
+  'Corporate Wellness Program',
+  'Diet plan for lactating mother',
+  'Disease Management with weight management program',
+  'Fit in 90: The 3-Month Wellness Challenge',
+  'Fitness certificate session',
+  'GROUP WEIGHT LOSS',
+  'Holistic program (Without Diet Plan)',
+  'National nutrition month offer',
+  'One week diet plan for Kids',
+  'Pregnancy Diet Program',
+  'Single - Clinical Diet Plan',
+  'Specific disease management program',
+  'Weaning diet plan',
+  'Weight gain Program',
+  'Weight gain program for kids',
+  'Weight loss (international client)',
+  'Weight loss program',
+  'Weight loss program for kids',
+  'Weight management and overall fitness program',
+];
 const DIET_LABELS: Record<string, string> = {
   veg: 'Vegetarian', non_veg: 'Non-Vegetarian', eggetarian: 'Eggetarian',
   vegan: 'Vegan', jain: 'Jain',
@@ -412,15 +442,15 @@ function ProfileTab({ client }: { client: any }) {
             </p>
           </div>
           <div>
-            <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Goal</p>
+            <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Health Goal - program names</p>
             {editing ? (
               <Select value={form.goal} onValueChange={(v) => setForm(f => ({ ...f, goal: v }))}>
-                <SelectTrigger className="h-9"><SelectValue placeholder="Select goal" /></SelectTrigger>
+                <SelectTrigger className="h-9"><SelectValue placeholder="Select program" /></SelectTrigger>
                 <SelectContent>
-                  {Object.entries(GOAL_LABELS).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}
+                  {CLIENT_PROGRAM_NAMES.map((name) => <SelectItem key={name} value={name}>{name}</SelectItem>)}
                 </SelectContent>
               </Select>
-            ) : <p className="text-sm">{GOAL_LABELS[form.goal] ?? (form.goal || '—')}</p>}
+            ) : <p className="text-sm">{form.goal || '—'}</p>}
           </div>
           <div>
             <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Diet Preference</p>

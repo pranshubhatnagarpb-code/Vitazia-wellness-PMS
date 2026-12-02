@@ -8,7 +8,10 @@ const corsHeaders = {
 
 interface ClientDetails {
   name: string;
-  goal: 'weight_loss' | 'weight_gain' | 'maintain';
+  // The program name the client is enrolled in (e.g. "Weight loss program",
+  // "Disease Management with weight management program") — a free-form
+  // string from the PMS client form, not a fixed category.
+  goal: string;
   height: number;
   weight: number;
   age: number;
@@ -180,11 +183,11 @@ serve(async (req) => {
       throw new Error("OPENAI_API_KEY is not configured");
     }
 
-    const goalText = {
-      weight_loss: "weight loss / fat loss",
-      weight_gain: "weight gain / muscle building",
-      maintain: "weight maintenance"
-    }[clientDetails.goal];
+    // clientDetails.goal is now the client's enrolled program name directly
+    // (e.g. "Weight loss program", "Diet plan for lactating mother") rather
+    // than a fixed weight_loss/weight_gain/maintain category, so it's
+    // already descriptive enough to pass straight into the prompt.
+    const goalText = clientDetails.goal || "general wellness";
 
     const effectiveStartDate = startDate || new Date().toISOString().split('T')[0];
     const dayGroups = getDayGroupings(numberOfDays, effectiveStartDate, effectiveDayGroupMode);

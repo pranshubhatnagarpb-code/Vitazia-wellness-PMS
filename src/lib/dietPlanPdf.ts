@@ -263,6 +263,115 @@ export function buildMealTimeGrid(dayGroups: any[]): { columns: MealGridColumn[]
   return { columns, rows };
 }
 
+// ---------------------------------------------------------------------------
+// Modified Diet Plan — a simpler, non-day-based format: a flat list of meal
+// time-slots (label + time range + free-text description) followed by a
+// numbered "Points to remember" list, with no per-day grid at all. Stored
+// in the same `diet_plans.ai_plan_data` jsonb column as the regular format,
+// distinguished by `planFormat: 'modified'` so both formats coexist without
+// any schema change or migration.
+// ---------------------------------------------------------------------------
+
+export interface ModifiedMealSlot {
+  label: string;
+  time: string;
+  description: string;
+}
+
+const MODIFIED_HEADER_RE = /^([A-Za-z][A-Za-z0-9 /&.'-]*?)\s*\(([^)]*\d[^)]*)\)\s*$/;
+const MODIFIED_POINTS_HEADER_RE = /^points\s+to\s+remember\s*:?$/i;
+const MODIFIED_POINT_LINE_RE = /^\d+[.)]\s*-?\s*(.*)$/;
+
+// Parses raw pasted text (copied straight out of a Word doc / PDF like the
+// sample "MODIFIED DIET PLAN" chart) into meal slots + points. Paragraphs
+// are separated by blank lines; a paragraph whose first line reads as
+// "<Label> (<time range>)" starts a new slot, a paragraph that's just
+// "Points to remember" switches into numbered-points mode, and anything
+// else is appended to whichever slot is currently open.
+export function parseModifiedDietPlanText(raw: string): { title: string; mealSlots: ModifiedMealSlot[]; points: string[] } {
+  const blocks = (raw || '')
+    .replace(/\r\n/g, '\n')
+    .split(/\n\s*\n/)
+    .map((b) => b.trim())
+    .filter(Boolean);
+
+  let title = '';
+  const mealSlots: ModifiedMealSlot[] = [];
+  const points: string[] = [];
+  let mode: 'title' | 'slots' | 'points' = 'title';
+  let current: ModifiedMealSlot | null = null;
+
+  for (const block of blocks) {
+    const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (lines.length === 0) continue;
+    const firstLine = lines[0];
+
+    if (MODIFIED_POINTS_HEADER_RE.test(firstLine)) {
+      mode = 'points';
+      current = null;
+      lines.slice(1).forEach((l) => {
+        const m = l.match(MODIFIED_POINT_LINE_RE);
+        points.push((m ? m[1] : l).trim());
+      });
+      continue;
+    }
+
+    if (mode === 'points') {
+      lines.forEach((l) => {
+        const m = l.match(MODIFIED_POINT_LINE_RE);
+        points.push((m ? m[1] : l).trim());
+      });
+      continue;
+    }
+
+    const headerMatch = firstLine.match(MODIFIED_HEADER_RE);
+    if (headerMatch) {
+      mode = 'slots';
+      current = { label: headerMatch[1].trim(), time: headerMatch[2].trim(), description: lines.slice(1).join('\n') };
+      mealSlots.push(current);
+      continue;
+    }
+
+    if (mode === 'title' && mealSlots.length === 0) {
+      if (!title) title = firstLine;
+      continue;
+    }
+
+    if (current) {
+      current.description = current.description ? `${current.description}\n${block}` : block;
+    }
+  }
+
+  return { title: title || 'MODIFIED DIET PLAN', mealSlots, points };
+}
+
+// Renders the body (title + slots + points) for a saved modified-format
+// plan's `ai_plan_data`. Shared by both PDF HTML builders below so the
+// header/footer theme differs but the content layout stays identical.
+export function buildModifiedPlanBodyHtml(aiData: any): string {
+  const slots: ModifiedMealSlot[] = aiData?.modifiedMealSlots ?? [];
+  const points: string[] = aiData?.modifiedPoints ?? [];
+  if (slots.length === 0 && points.length === 0) return '';
+
+  const esc = (s: string) => (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  return `
+    ${slots.map((slot) => `
+      <div style="margin-bottom:16px;">
+        <h3 style="font-size:12px;margin-bottom:4px;">${esc(slot.label)}${slot.time ? ` (${esc(slot.time)})` : ''}</h3>
+        <p style="font-size:11px;line-height:1.6;white-space:pre-wrap;margin:0;">${esc(slot.description)}</p>
+      </div>
+    `).join('')}
+    ${points.length > 0 ? `
+      <div style="margin-top:22px;">
+        <h3 style="font-size:12px;margin-bottom:8px;">Points to remember :</h3>
+        <ol style="padding-left:18px;font-size:11px;line-height:1.7;margin:0;">
+          ${points.map((p) => `<li>${esc(p)}</li>`).join('')}
+        </ol>
+      </div>` : ''}
+  `;
+}
+
 function escapeForGrid(s: string): string {
   return (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
@@ -303,6 +412,7 @@ export function buildDietPlanHtml(
   plan: any,
   recipes: Array<{ Meal_name: string; Ingredients: string; Instructions: string; Remarks: string; Calories?: number | null }> = [],
   affiliateProducts: Array<{ product_name: string; link: string }> = [],
+  logoDataUrl: string = '',
 ): string {
   const isAI = plan.is_ai_generated && plan.ai_plan_data;
   const clientDetails = {
@@ -330,6 +440,7 @@ export function buildDietPlanHtml(
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 25px 35px; color: #334155; font-size: 11px; line-height: 1.4; }
     .header { text-align: center; margin-bottom: 25px; border-bottom: 2px solid #00a896; padding-bottom: 15px; }
+    .header img { width: 70px; height: auto; margin-bottom: 8px; }
     .header h1 { color: #00a896; font-size: 20px; margin-bottom: 5px; }
     .header p { color: #64748b; font-size: 12px; }
     .client-details { background: #f0fdff; border: 1px solid #b3e5e0; border-radius: 8px; padding: 15px; margin-bottom: 20px; }
@@ -364,10 +475,12 @@ export function buildDietPlanHtml(
 </head>
 <body>
   <div class="header">
+    ${logoDataUrl ? `<img src="${logoDataUrl}" alt="Vitazia Wellness Logo"/>` : ''}
     <h1>Diet Plan for ${clientDetails.name}</h1>
     <p>Personalized Diet Plan for ${clientDetails.name}</p>
   </div>
 
+  ${aiData.planFormat === 'modified' ? '' : `
   <div class="client-details">
     <h3>📋 Client Details</h3>
     <div class="client-details-grid">
@@ -380,7 +493,7 @@ export function buildDietPlanHtml(
       <div><span>Goal:</span> ${clientDetails.goal}</div>
       <div><span>Diet Preference:</span> ${clientDetails.dietPreference}</div>
     </div>
-  </div>
+  </div>`}
 
   ${(aiData.affirmations?.length ?? 0) > 0 ? `
   <div class="affirmations">
@@ -390,7 +503,7 @@ export function buildDietPlanHtml(
     </ul>
   </div>` : ''}
 
-  ${buildMealTimeGridHtml(aiData.dayGroups ?? [])}
+  ${aiData.planFormat === 'modified' ? buildModifiedPlanBodyHtml(aiData) : buildMealTimeGridHtml(aiData.dayGroups ?? [])}
 
   ${(aiData.importantNotes?.length ?? 0) > 0 ? `
   <div class="important-notes">
@@ -543,7 +656,9 @@ function buildRichAIPlanHtml(
     return a;
   })();
 
-  const dayGroupTables = buildMealTimeGridHtml(aiData.dayGroups ?? []);
+  const dayGroupTables = aiData.planFormat === 'modified'
+    ? buildModifiedPlanBodyHtml(aiData)
+    : buildMealTimeGridHtml(aiData.dayGroups ?? []);
 
   const recipesHtml = recipes.length === 0 ? '' : `
     <div style="page-break-before:always;margin-top:24px">
@@ -634,6 +749,7 @@ function buildRichAIPlanHtml(
     <p>Personalized Diet Plan for ${client?.name ?? 'Client'}</p>
   </div>
 
+  ${aiData.planFormat === 'modified' ? '' : `
   <div class="client-details">
     <h3>📋 Client Details</h3>
     <div class="client-grid">
@@ -648,7 +764,7 @@ function buildRichAIPlanHtml(
       <div><span>Date:</span> ${planMeta.dateRange}</div>
       <div><span>Duration:</span> ${planMeta.duration} days</div>
     </div>
-  </div>
+  </div>`}
 
   ${(aiData.affirmations?.length ?? 0) > 0 ? `
   <div class="affirmations">
@@ -758,7 +874,18 @@ export async function openDietPlanForPrint(plan: any): Promise<void> {
 // ---------------------------------------------------------------------------
 
 export async function generateDietPlanPdfBlob(plan: any): Promise<Blob | null> {
-  const html = buildDietPlanHtml(plan);
+  let logoDataUrl = '';
+  try {
+    const res = await fetch('/vitazia-logo.jpg');
+    const blob = await res.blob();
+    logoDataUrl = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result as string);
+      reader.readAsDataURL(blob);
+    });
+  } catch { /* render without logo */ }
+
+  const html = buildDietPlanHtml(plan, [], [], logoDataUrl);
   if (!html) return null;
 
   const container = document.createElement('div');

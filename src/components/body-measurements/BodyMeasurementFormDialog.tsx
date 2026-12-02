@@ -18,6 +18,9 @@ interface BodyMeasurementFormData {
   measurement_date: string;
   weight: string;
   body_fat_percent: string;
+  body_fat_kg: string;
+  subcutaneous_fat_percent: string;
+  subcutaneous_fat_kg: string;
   visceral_fat: string;
   muscle_mass: string;
   body_age: string;
@@ -39,6 +42,9 @@ const emptyFormData: BodyMeasurementFormData = {
   measurement_date: today,
   weight: '',
   body_fat_percent: '',
+  body_fat_kg: '',
+  subcutaneous_fat_percent: '',
+  subcutaneous_fat_kg: '',
   visceral_fat: '',
   muscle_mass: '',
   body_age: '',
@@ -77,13 +83,16 @@ const calcBmi = (weightKg: number | null, heightCm: number | null | undefined) =
 const bcaFields: Array<{ key: keyof Omit<BodyMeasurementFormData, 'client_id' | 'measurement_date' | 'notes' | 'neck' | 'chest' | 'tummy' | 'waist' | 'hip' | 'thigh' | 'arm' | 'bmi'>; label: string; placeholder: string }> = [
   { key: 'weight', label: 'Weight (kg)', placeholder: 'e.g., 72.4' },
   { key: 'body_fat_percent', label: 'Body Fat %', placeholder: 'e.g., 28.5' },
+  { key: 'body_fat_kg', label: 'Body Fat (kg)', placeholder: 'e.g., 20.6' },
+  { key: 'subcutaneous_fat_percent', label: 'Subcutaneous Fat %', placeholder: 'e.g., 24.2' },
+  { key: 'subcutaneous_fat_kg', label: 'Subcutaneous Fat (kg)', placeholder: 'e.g., 17.5' },
   { key: 'visceral_fat', label: 'VF (Visceral Fat)', placeholder: 'e.g., 12' },
   { key: 'muscle_mass', label: 'Muscle Mass', placeholder: 'e.g., 35.2' },
   { key: 'body_age', label: 'Body Age', placeholder: 'e.g., 32' },
   { key: 'resting_metabolism', label: 'RM (Resting Metabolism)', placeholder: 'e.g., 1650' },
 ];
 
-const measurementFields: Array<{ key: keyof Omit<BodyMeasurementFormData, 'client_id' | 'measurement_date' | 'notes' | 'weight' | 'bmi' | 'body_fat_percent' | 'visceral_fat' | 'muscle_mass' | 'body_age' | 'resting_metabolism'>; label: string; placeholder: string }> = [
+const measurementFields: Array<{ key: keyof Omit<BodyMeasurementFormData, 'client_id' | 'measurement_date' | 'notes' | 'weight' | 'bmi' | 'body_fat_percent' | 'body_fat_kg' | 'subcutaneous_fat_percent' | 'subcutaneous_fat_kg' | 'visceral_fat' | 'muscle_mass' | 'body_age' | 'resting_metabolism'>; label: string; placeholder: string }> = [
   { key: 'neck', label: 'Neck', placeholder: 'e.g., 14' },
   { key: 'chest', label: 'Chest', placeholder: 'e.g., 38' },
   { key: 'tummy', label: 'Tummy', placeholder: 'e.g., 32' },
@@ -105,6 +114,9 @@ export const BodyMeasurementFormDialog = ({ open, onOpenChange, measurement, def
         measurement_date: measurement.measurement_date || today,
         weight: measurement.weight?.toString() || '',
         body_fat_percent: measurement.body_fat_percent?.toString() || '',
+        body_fat_kg: (measurement as any).body_fat_kg?.toString() || '',
+        subcutaneous_fat_percent: (measurement as any).subcutaneous_fat_percent?.toString() || '',
+        subcutaneous_fat_kg: (measurement as any).subcutaneous_fat_kg?.toString() || '',
         visceral_fat: (measurement as any).visceral_fat?.toString() || '',
         muscle_mass: (measurement as any).muscle_mass?.toString() || '',
         body_age: (measurement as any).body_age?.toString() || '',
@@ -145,6 +157,9 @@ export const BodyMeasurementFormDialog = ({ open, onOpenChange, measurement, def
       weight: parseOptionalNumber(formData.weight),
       bmi,
       body_fat_percent: parseOptionalNumber(formData.body_fat_percent),
+      body_fat_kg: parseOptionalNumber(formData.body_fat_kg),
+      subcutaneous_fat_percent: parseOptionalNumber(formData.subcutaneous_fat_percent),
+      subcutaneous_fat_kg: parseOptionalNumber(formData.subcutaneous_fat_kg),
       visceral_fat: parseOptionalNumber(formData.visceral_fat),
       muscle_mass: parseOptionalNumber(formData.muscle_mass),
       body_age: parseOptionalNumber(formData.body_age),

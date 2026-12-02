@@ -19,13 +19,32 @@ import { BodyMeasurementInput } from '@/hooks/useBodyMeasurements';
 
 const skinTypes = ['Normal', 'Oily', 'Dry', 'Combination', 'Sensitive'];
 const hairTypes = ['Normal', 'Oily', 'Dry', 'Frizzy', 'Thin', 'Thick', 'Curly', 'Straight'];
+// Program names, not a generic goal category — each value is the literal
+// program name the client is enrolled in.
 const goals = [
-  { value: 'weight_loss', label: 'Weight Loss' },
-  { value: 'weight_gain', label: 'Weight Gain' },
-  { value: 'maintain', label: 'Maintain Weight' },
-  { value: 'muscle_building', label: 'Muscle Building' },
-  { value: 'disease_management', label: 'Disease Management' },
-];
+  '12 WEEKS GROUP WEIGHT LOSS CHALLENGE',
+  'Corporate Seminar',
+  'Corporate wellness challenge',
+  'Corporate Wellness Program',
+  'Diet plan for lactating mother',
+  'Disease Management with weight management program',
+  'Fit in 90: The 3-Month Wellness Challenge',
+  'Fitness certificate session',
+  'GROUP WEIGHT LOSS',
+  'Holistic program (Without Diet Plan)',
+  'National nutrition month offer',
+  'One week diet plan for Kids',
+  'Pregnancy Diet Program',
+  'Single - Clinical Diet Plan',
+  'Specific disease management program',
+  'Weaning diet plan',
+  'Weight gain Program',
+  'Weight gain program for kids',
+  'Weight loss (international client)',
+  'Weight loss program',
+  'Weight loss program for kids',
+  'Weight management and overall fitness program',
+].map((name) => ({ value: name, label: name }));
 const dietPreferences = [
   { value: 'vegetarian', label: 'Vegetarian' },
   { value: 'non-vegetarian', label: 'Non-Vegetarian' },
@@ -62,6 +81,9 @@ interface ClientFormData {
   pause_duration_days: string;
   measurement_date: string;
   initial_body_fat_percent: string;
+  initial_body_fat_kg: string;
+  initial_subcutaneous_fat_percent: string;
+  initial_subcutaneous_fat_kg: string;
   initial_visceral_fat: string;
   initial_muscle_mass: string;
   initial_body_age: string;
@@ -116,6 +138,9 @@ const emptyFormData: ClientFormData = {
   pause_duration_days: '',
   measurement_date: '',
   initial_body_fat_percent: '',
+  initial_body_fat_kg: '',
+  initial_subcutaneous_fat_percent: '',
+  initial_subcutaneous_fat_kg: '',
   initial_visceral_fat: '',
   initial_muscle_mass: '',
   initial_body_age: '',
@@ -175,6 +200,9 @@ export const ClientFormDialog = ({ open, onOpenChange, client, onSubmit, isLoadi
         pause_duration_days: (client as any).service_paused_days?.toString() || '',
         measurement_date: '',
         initial_body_fat_percent: '',
+        initial_body_fat_kg: '',
+        initial_subcutaneous_fat_percent: '',
+        initial_subcutaneous_fat_kg: '',
         initial_waist: '',
         initial_hip: '',
         initial_chest: '',
@@ -246,6 +274,9 @@ export const ClientFormDialog = ({ open, onOpenChange, client, onSubmit, isLoadi
     const initialMeasurement = !isEdit && (
       formData.weight ||
       formData.initial_body_fat_percent ||
+      formData.initial_body_fat_kg ||
+      formData.initial_subcutaneous_fat_percent ||
+      formData.initial_subcutaneous_fat_kg ||
       formData.initial_visceral_fat ||
       formData.initial_muscle_mass ||
       formData.initial_body_age ||
@@ -263,6 +294,9 @@ export const ClientFormDialog = ({ open, onOpenChange, client, onSubmit, isLoadi
       weight,
       bmi,
       body_fat_percent: formData.initial_body_fat_percent ? parseFloat(formData.initial_body_fat_percent) : null,
+      body_fat_kg: formData.initial_body_fat_kg ? parseFloat(formData.initial_body_fat_kg) : null,
+      subcutaneous_fat_percent: formData.initial_subcutaneous_fat_percent ? parseFloat(formData.initial_subcutaneous_fat_percent) : null,
+      subcutaneous_fat_kg: formData.initial_subcutaneous_fat_kg ? parseFloat(formData.initial_subcutaneous_fat_kg) : null,
       visceral_fat: formData.initial_visceral_fat ? parseFloat(formData.initial_visceral_fat) : null,
       muscle_mass: formData.initial_muscle_mass ? parseFloat(formData.initial_muscle_mass) : null,
       body_age: formData.initial_body_age ? parseFloat(formData.initial_body_age) : null,
@@ -455,10 +489,10 @@ export const ClientFormDialog = ({ open, onOpenChange, client, onSubmit, isLoadi
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="goal">Health Goal</Label>
+                <Label htmlFor="goal">Health Goal - program names</Label>
                 <Select value={formData.goal} onValueChange={(v) => setFormData({ ...formData, goal: v })}>
                   <SelectTrigger>
-                    <SelectValue placeholder="Select goal" />
+                    <SelectValue placeholder="Select program" />
                   </SelectTrigger>
                   <SelectContent>
                     {goals.map(g => (
@@ -546,7 +580,7 @@ export const ClientFormDialog = ({ open, onOpenChange, client, onSubmit, isLoadi
                     <SelectValue placeholder="Select duration" />
                   </SelectTrigger>
                   <SelectContent>
-                    {[1, 2, 3, 6, 9, 12, 18, 24].map(m => (
+                    {Array.from({ length: 12 }, (_, i) => i + 1).map(m => (
                       <SelectItem key={m} value={m.toString()}>{m} {m === 1 ? 'month' : 'months'}</SelectItem>
                     ))}
                   </SelectContent>
@@ -670,6 +704,18 @@ export const ClientFormDialog = ({ open, onOpenChange, client, onSubmit, isLoadi
                   <div className="space-y-2">
                     <Label htmlFor="initial_body_fat_percent">Body Fat %</Label>
                     <Input id="initial_body_fat_percent" type="number" step="0.01" min="0" value={formData.initial_body_fat_percent} onChange={(e) => setFormData({ ...formData, initial_body_fat_percent: e.target.value })} placeholder="e.g., 28.5" />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="initial_body_fat_kg">Body Fat (kg)</Label>
+                    <Input id="initial_body_fat_kg" type="number" step="0.01" min="0" value={formData.initial_body_fat_kg} onChange={(e) => setFormData({ ...formData, initial_body_fat_kg: e.target.value })} placeholder="e.g., 20.6" />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="initial_subcutaneous_fat_percent">Subcutaneous Fat %</Label>
+                    <Input id="initial_subcutaneous_fat_percent" type="number" step="0.01" min="0" value={formData.initial_subcutaneous_fat_percent} onChange={(e) => setFormData({ ...formData, initial_subcutaneous_fat_percent: e.target.value })} placeholder="e.g., 24.2" />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="initial_subcutaneous_fat_kg">Subcutaneous Fat (kg)</Label>
+                    <Input id="initial_subcutaneous_fat_kg" type="number" step="0.01" min="0" value={formData.initial_subcutaneous_fat_kg} onChange={(e) => setFormData({ ...formData, initial_subcutaneous_fat_kg: e.target.value })} placeholder="e.g., 17.5" />
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="initial_visceral_fat">VF (Visceral Fat)</Label>

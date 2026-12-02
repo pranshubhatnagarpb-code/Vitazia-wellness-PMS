@@ -9,6 +9,9 @@ export interface BodyMeasurement {
   weight: number | null;
   bmi: number | null;
   body_fat_percent: number | null;
+  body_fat_kg: number | null;
+  subcutaneous_fat_percent: number | null;
+  subcutaneous_fat_kg: number | null;
   visceral_fat: number | null;
   muscle_mass: number | null;
   body_age: number | null;
@@ -35,6 +38,9 @@ export interface BodyMeasurementInput {
   weight?: number | null;
   bmi?: number | null;
   body_fat_percent?: number | null;
+  body_fat_kg?: number | null;
+  subcutaneous_fat_percent?: number | null;
+  subcutaneous_fat_kg?: number | null;
   visceral_fat?: number | null;
   muscle_mass?: number | null;
   body_age?: number | null;
@@ -63,6 +69,9 @@ export const hasAnyMeasurementValue = (measurement: Partial<BodyMeasurementInput
     'weight',
     'bmi',
     'body_fat_percent',
+    'body_fat_kg',
+    'subcutaneous_fat_percent',
+    'subcutaneous_fat_kg',
     'visceral_fat',
     'muscle_mass',
     'body_age',

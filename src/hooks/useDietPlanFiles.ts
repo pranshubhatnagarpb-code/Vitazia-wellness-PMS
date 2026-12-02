@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { generateDietPlanPdfBlob } from '@/lib/dietPlanPdf';
+import { stampDietPlanPdfHeader } from '@/lib/pdfStamp';
 
 export interface DietPlanFile {
   id: string;
@@ -61,16 +62,36 @@ export const useUploadDietPlanFile = () => {
       clientId,
       dietPlanId,
       file,
+      clientName,
     }: {
       clientId: string;
       dietPlanId?: string | null;
       file: File;
+      clientName?: string;
     }) => {
+      // Raw PDF uploads are otherwise stored and served byte-for-byte with
+      // no parsing, so they'd never pick up the clinic logo/title the other
+      // (regenerated) diet-plan PDFs get — stamp a branded header band onto
+      // page 1 here, once, at upload time, so every later view/download of
+      // this stored file already has it.
+      let uploadBlob: Blob = file;
+      const isPdf = (file.type || '').includes('pdf') || file.name.toLowerCase().endsWith('.pdf');
+      if (isPdf) {
+        try {
+          const stamped = await stampDietPlanPdfHeader(await file.arrayBuffer(), clientName || 'Client');
+          uploadBlob = new Blob([new Uint8Array(stamped)], { type: 'application/pdf' });
+        } catch {
+          // Stamping can fail for unusual PDFs (encrypted, malformed, etc.)
+          // — fall back to uploading the original file rather than blocking
+          // the import.
+        }
+      }
+
       const safeName = file.name.replace(/[^\w.\-]+/g, '_');
       const path = `${clientId}/${Date.now()}_${safeName}`;
       const { error: upErr } = await supabase.storage
         .from(BUCKET)
-        .upload(path, file, { upsert: false, contentType: file.type || 'application/pdf' });
+        .upload(path, uploadBlob, { upsert: false, contentType: file.type || 'application/pdf' });
       if (upErr) throw upErr;
 
       const { data: userData } = await supabase.auth.getUser();
@@ -82,7 +103,7 @@ export const useUploadDietPlanFile = () => {
           file_name: file.name,
           file_path: path,
           mime_type: file.type || 'application/pdf',
-          file_size: file.size,
+          file_size: uploadBlob.size,
           uploaded_by: userData.user?.id ?? null,
         })
         .select()
@@ -188,8 +209,17 @@ export const usePublishDietPlan = () => {
         .eq('diet_plan_id', planId);
       if (filesErr) throw filesErr;
 
-      // 3. Auto-generate a PDF and upload it so the client can download it immediately
-      if (plan) {
+      // 3. Auto-generate a PDF and upload it so the client can download it
+      // immediately — but only when the plan has no file attached yet (e.g.
+      // a plan created via "Upload PDF" import already has the real file;
+      // regenerating here would just add a second, bogus empty-data PDF
+      // alongside it).
+      const { count: existingFilesCount } = await supabase
+        .from('client_diet_plan_files')
+        .select('id', { count: 'exact', head: true })
+        .eq('diet_plan_id', planId);
+
+      if (plan && !existingFilesCount) {
         try {
           const blob = await generateDietPlanPdfBlob(plan);
           if (blob) {

@@ -90,6 +90,7 @@ export const useSavedDietPlans = () => {
         .select(`
           *,
           clients (id, name, email, phone, date_of_birth, gender, height, weight, skin_type, hair_type, goal, diet_preference, health_conditions, notes),
+          client_diet_plan_files (id, file_path, file_name, is_published),
           diet_plan_days (
             *,
             breakfast_option:diet_options!diet_plan_days_breakfast_option_id_fkey (id, name, calories),
