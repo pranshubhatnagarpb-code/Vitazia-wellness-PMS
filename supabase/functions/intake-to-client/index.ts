@@ -38,7 +38,12 @@ serve(async (req) => {
 
   try {
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-    const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    // Prefer the new sb_secret_ key (SERVICE_SECRET_KEY) — the legacy
+    // auto-injected SUPABASE_SERVICE_ROLE_KEY JWT stopped being honored as a
+    // privileged role once this project's legacy API keys were disabled,
+    // which silently downgraded this client to a non-bypassing role and
+    // made every insert fail RLS.
+    const SERVICE_ROLE = Deno.env.get("SERVICE_SECRET_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const INTAKE_SECRET = Deno.env.get("INTAKE_SECRET");
 
     // 1. Validate bearer token

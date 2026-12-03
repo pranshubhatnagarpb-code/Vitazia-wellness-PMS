@@ -19,7 +19,9 @@ serve(async (req) => {
 
   try {
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-    const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    // Prefer the new sb_secret_ key (SERVICE_SECRET_KEY) — see intake-to-client
+    // for why the legacy SUPABASE_SERVICE_ROLE_KEY JWT no longer bypasses RLS.
+    const SERVICE_ROLE = Deno.env.get("SERVICE_SECRET_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 
     // Verify caller is an authenticated staff user (not a portal client)
