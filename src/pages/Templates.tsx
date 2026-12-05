@@ -19,6 +19,7 @@ import {
   type TemplateMeal,
 } from '@/hooks/useDietChartTemplates';
 import { ImportTemplatesDialog } from '@/components/templates/ImportTemplatesDialog';
+import { ImportWordTemplateDialog } from '@/components/templates/ImportWordTemplateDialog';
 
 // Tabular layout interfaces
 interface TemplateMealTimeRow {
@@ -63,6 +64,7 @@ const Templates = () => {
   const [mealTimeEditValue, setMealTimeEditValue] = useState('');
   const [searchFilter, setSearchFilter] = useState('');
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isWordImportOpen, setIsWordImportOpen] = useState(false);
 
   // Filter templates based on search
   const filteredTemplates = templates.filter(template => {
@@ -516,6 +518,10 @@ const Templates = () => {
             <Upload className="h-4 w-4 mr-2" />
             Import from Excel
           </Button>
+          <Button variant="outline" onClick={() => setIsWordImportOpen(true)}>
+            <Upload className="h-4 w-4 mr-2" />
+            Import from Word
+          </Button>
           <Button className="gradient-primary text-primary-foreground" onClick={openCreate}>
             <Plus className="h-4 w-4 mr-2" />
             New Template
@@ -524,6 +530,7 @@ const Templates = () => {
       </div>
 
       <ImportTemplatesDialog open={isImportOpen} onOpenChange={setIsImportOpen} />
+      <ImportWordTemplateDialog open={isWordImportOpen} onOpenChange={setIsWordImportOpen} />
 
       {/* Search Filter */}
       <div className="mb-6">
@@ -591,7 +598,10 @@ const Templates = () => {
                   )}
                   <div className="flex items-center gap-1 text-xs text-muted-foreground">
                     <Calendar className="h-3 w-3" />
-                    <span>{t.template_data.length} day(s) · Updated {new Date(t.updated_at).toLocaleDateString()}</span>
+                    <span>
+                      {t.template_data.length > 0 ? `${t.template_data.length} day(s)` : 'Text-based notes'}
+                      {' · '}Updated {new Date(t.updated_at).toLocaleDateString()}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -921,12 +931,15 @@ const Templates = () => {
           )}
           {viewingTemplate?.instructions && (
             <div className="p-3 rounded-md bg-accent/50">
-              <p className="text-sm font-medium text-accent-foreground">Instructions:</p>
-              <p className="text-sm text-muted-foreground">{viewingTemplate.instructions}</p>
+              <p className="text-sm font-medium text-accent-foreground">
+                {viewingTemplate.template_data.length === 0 ? 'Diet Notes:' : 'Instructions:'}
+              </p>
+              <p className="text-sm text-muted-foreground whitespace-pre-wrap">{viewingTemplate.instructions}</p>
             </div>
           )}
 
-          {/* Tabular Template View */}
+          {/* Tabular Template View — only for day/meal-grid templates */}
+          {viewingTemplate && viewingTemplate.template_data.length > 0 && (
           <div className="border rounded-lg overflow-x-auto">
             <table className="w-full text-sm min-w-[800px]">
               <thead>
@@ -989,6 +1002,7 @@ const Templates = () => {
               </tbody>
             </table>
           </div>
+          )}
 
             </div>
 

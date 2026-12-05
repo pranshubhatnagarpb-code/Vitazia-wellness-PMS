@@ -11,10 +11,13 @@ import {
   useBalanceReceivables,
   useServiceRenewalReminders,
   useAtRiskClients,
+  useDismissPendingClient,
+  useRemovePendingOverride,
 } from '@/hooks/useDashboardData';
 import { useTodaysBirthdays } from '@/hooks/useClients';
-import { Home, ChevronRight, Users, TrendingUp, CalendarClock, ClipboardList } from 'lucide-react';
+import { Home, ChevronRight, Users, TrendingUp, CalendarClock, ClipboardList, X } from 'lucide-react';
 import { AppointmentFormDialog } from '@/components/appointments/AppointmentFormDialog';
+import { AddPendingClientDialog } from '@/components/dashboard/AddPendingClientDialog';
 import { StatusDot } from '@/components/ui/StatusDot';
 
 const Dashboard = () => {
@@ -25,6 +28,8 @@ const Dashboard = () => {
   const { data: balanceReceivables = [] } = useBalanceReceivables();
   const { data: serviceRenewals = [] } = useServiceRenewalReminders();
   const { data: atRiskClients = [] } = useAtRiskClients();
+  const dismissPendingClient = useDismissPendingClient();
+  const removePendingOverride = useRemovePendingOverride();
 
   const serviceRenewalColumns = [
     { 
@@ -197,7 +202,8 @@ const Dashboard = () => {
 
         <InfoCard
           title="Pending List"
-          tooltip="Clients whose diet plan is due today or ends within 2 days (red or yellow status)"
+          tooltip="Clients whose diet plan is due today or ends within 2 days (red or yellow status). Manually add or remove entries with the controls here."
+          customAction={<AddPendingClientDialog />}
         >
           {atRiskClients.length === 0 ? (
             <p className="text-muted-foreground text-sm text-center py-6">
@@ -206,10 +212,22 @@ const Dashboard = () => {
           ) : (
             <ul className="space-y-2">
               {atRiskClients.map((item: any) => (
-                <li key={item.id} className="flex items-center gap-2 text-sm">
+                <li key={item.id} className="flex items-center gap-2 text-sm group">
                   <StatusDot color={item.color} size="sm" />
                   <span>{item.name}</span>
                   <span className="text-muted-foreground">({item.display})</span>
+                  <button
+                    type="button"
+                    title={item.isManual ? 'Remove from Pending List' : 'Dismiss (hide until manually re-added)'}
+                    className="ml-auto opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive"
+                    onClick={() =>
+                      item.isManual
+                        ? removePendingOverride.mutate(item.id)
+                        : dismissPendingClient.mutate(item.id)
+                    }
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
                 </li>
               ))}
             </ul>

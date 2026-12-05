@@ -1,5 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { toast } from 'sonner';
 
 export const useDashboardStats = () => {
   return useQuery({
@@ -371,6 +372,16 @@ export const useAtRiskClients = () => {
 
       if (clientsError) throw clientsError;
 
+      const { data: overrides, error: overridesError } = await supabase
+        .from('dashboard_pending_overrides')
+        .select('id, client_id, kind, note, clients ( id, name, phone )');
+      if (overridesError) throw overridesError;
+
+      const dismissedIds = new Set(
+        (overrides || []).filter((o: any) => o.kind === 'dismissed').map((o: any) => o.client_id)
+      );
+      const addedOverrides = (overrides || []).filter((o: any) => o.kind === 'added');
+
       const today = new Date();
       today.setHours(0, 0, 0, 0);
       const todayStr = today.toISOString().split('T')[0];
@@ -389,6 +400,10 @@ export const useAtRiskClients = () => {
       const meetingTodayIds = new Set((todaysAppointments || []).map((a: any) => a.client_id));
 
       const atRiskClients = (clients || []).map((client: any) => {
+        // Manually dismissed — staff already handled this, hide it
+        // regardless of what the automatic rule says.
+        if (dismissedIds.has(client.id)) return null;
+
         const status = getClientPlanStatus(client, today);
 
         // Diet plan expiring in 0-2 days (0 = due today, now also covers
@@ -407,6 +422,7 @@ export const useAtRiskClients = () => {
             daysRemaining: status.daysRemaining,
             color: status.color,
             display,
+            isManual: false,
           };
         }
 
@@ -420,6 +436,7 @@ export const useAtRiskClients = () => {
             daysRemaining: status?.daysRemaining ?? null,
             color: 'grey' as const,
             display: 'Meeting today',
+            isManual: false,
           };
         }
 
@@ -433,7 +450,7 @@ export const useAtRiskClients = () => {
       const seen = new Set<string>();
       for (const appt of todaysAppointments || []) {
         const c = (appt as any).clients;
-        if (!c || includedIds.has(c.id) || seen.has(c.id)) continue;
+        if (!c || includedIds.has(c.id) || seen.has(c.id) || dismissedIds.has(c.id)) continue;
         seen.add(c.id);
         atRiskClients.push({
           id: c.id,
@@ -442,11 +459,94 @@ export const useAtRiskClients = () => {
           daysRemaining: null,
           color: 'grey',
           display: 'Meeting today',
+          isManual: false,
+        });
+      }
+
+      // Manually added — force-shown regardless of the automatic rule,
+      // unless already present above (e.g. flagged at-risk AND manually
+      // added — the automatic reason wins in that case).
+      const presentIds = new Set(atRiskClients.map((c) => c.id));
+      for (const o of addedOverrides) {
+        const c = (o as any).clients;
+        if (!c || presentIds.has(c.id)) continue;
+        presentIds.add(c.id);
+        atRiskClients.push({
+          id: c.id,
+          name: c.name,
+          phone: c.phone,
+          daysRemaining: null,
+          color: 'grey',
+          display: o.note?.trim() || 'Manually added',
+          isManual: true,
+          overrideId: o.id,
         });
       }
 
       return atRiskClients;
     },
+  });
+};
+
+export const useAddPendingClient = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ clientId, note }: { clientId: string; note?: string }) => {
+      const { data: userData } = await supabase.auth.getUser();
+      const { error } = await supabase
+        .from('dashboard_pending_overrides')
+        .upsert(
+          { client_id: clientId, kind: 'added', note: note || null, created_by: userData.user?.id ?? null },
+          { onConflict: 'client_id' }
+        );
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['clients', 'at-risk'] });
+      toast.success('Added to Pending List');
+    },
+    onError: (e: Error) => toast.error('Failed to add client', { description: e.message }),
+  });
+};
+
+export const useDismissPendingClient = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (clientId: string) => {
+      const { data: userData } = await supabase.auth.getUser();
+      const { error } = await supabase
+        .from('dashboard_pending_overrides')
+        .upsert(
+          { client_id: clientId, kind: 'dismissed', note: null, created_by: userData.user?.id ?? null },
+          { onConflict: 'client_id' }
+        );
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['clients', 'at-risk'] });
+      toast.success('Removed from Pending List');
+    },
+    onError: (e: Error) => toast.error('Failed to remove client', { description: e.message }),
+  });
+};
+
+// Undoes either kind of override (removing a manually-added entry, or
+// un-dismissing one so it can be flagged automatically again).
+export const useRemovePendingOverride = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (clientId: string) => {
+      const { error } = await supabase
+        .from('dashboard_pending_overrides')
+        .delete()
+        .eq('client_id', clientId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['clients', 'at-risk'] });
+      toast.success('Removed from Pending List');
+    },
+    onError: (e: Error) => toast.error('Failed to remove client', { description: e.message }),
   });
 };
 

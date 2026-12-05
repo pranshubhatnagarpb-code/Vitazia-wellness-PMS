@@ -1,8 +1,9 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
-import { generateDietPlanPdfBlob } from '@/lib/dietPlanPdf';
+import { generateDietPlanPdfBlob, calculateAge } from '@/lib/dietPlanPdf';
 import { stampDietPlanPdfHeader } from '@/lib/pdfStamp';
+import type { Client } from '@/hooks/useClients';
 
 export interface DietPlanFile {
   id: string;
@@ -63,11 +64,18 @@ export const useUploadDietPlanFile = () => {
       dietPlanId,
       file,
       clientName,
+      client,
+      date,
     }: {
       clientId: string;
       dietPlanId?: string | null;
       file: File;
       clientName?: string;
+      // Full client row + an optional date label — when provided, these
+      // populate a "Client Details" (KYC) box on page 1, matching the one
+      // shown on AI-generated diet plans. Omit to stamp logo/title only.
+      client?: Client;
+      date?: string | null;
     }) => {
       // Raw PDF uploads are otherwise stored and served byte-for-byte with
       // no parsing, so they'd never pick up the clinic logo/title the other
@@ -78,7 +86,18 @@ export const useUploadDietPlanFile = () => {
       const isPdf = (file.type || '').includes('pdf') || file.name.toLowerCase().endsWith('.pdf');
       if (isPdf) {
         try {
-          const stamped = await stampDietPlanPdfHeader(await file.arrayBuffer(), clientName || 'Client');
+          const stamped = await stampDietPlanPdfHeader(await file.arrayBuffer(), {
+            name: clientName || client?.name || 'Client',
+            age: client?.date_of_birth ? calculateAge(client.date_of_birth) : null,
+            gender: client?.gender ?? null,
+            height: client?.height ?? null,
+            weight: client?.weight ?? null,
+            skinType: client?.skin_type ?? null,
+            hairType: client?.hair_type ?? null,
+            goal: client?.goal ?? null,
+            dietPreference: client?.diet_preference ?? null,
+            date: date ?? null,
+          });
           uploadBlob = new Blob([new Uint8Array(stamped)], { type: 'application/pdf' });
         } catch {
           // Stamping can fail for unusual PDFs (encrypted, malformed, etc.)

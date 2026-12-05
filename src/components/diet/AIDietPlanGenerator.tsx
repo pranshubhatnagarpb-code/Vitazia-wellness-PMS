@@ -13,7 +13,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
-import { Sparkles, Download, Loader2, Pencil, Check, X, CheckCircle2, Plus, Trash2, Save, CalendarIcon, BookTemplate, RefreshCw, Copy, Calendar as CalendarDays, Hash, Clock, ChevronsUpDown, Undo2 } from 'lucide-react';
+import { Sparkles, Download, Loader2, Pencil, Check, X, CheckCircle2, Plus, Trash2, Save, CalendarIcon, BookTemplate, RefreshCw, Copy, Calendar as CalendarDays, Hash, Clock, ChevronsUpDown, Undo2, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { fetchAffiliateProductsForPlan, buildMealTimeGridHtml } from '@/lib/dietPlanPdf';
@@ -274,6 +274,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
   const [loadingPlans, setLoadingPlans] = useState(false);
   const [supplements, setSupplements] = useState('');
   const [showTemplateOptions, setShowTemplateOptions] = useState(false);
+  const [templateSearch, setTemplateSearch] = useState('');
   const [selectedTemplate, setSelectedTemplate] = useState<DietChartTemplate | null>(null);
   const [customTitle, setCustomTitle] = useState(''); // Add custom title state
   const [editableStartDate, setEditableStartDate] = useState<string>('');
@@ -830,7 +831,10 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
       disclaimer: '',
       skinCareTips: '',
       hairCareTips: '',
-      healthNotes: '',
+      // Text-based (Word-imported) templates have no day/meal grid — their
+      // content lives in template.instructions instead, so surface it here
+      // rather than silently dropping it when the template is applied.
+      healthNotes: template.instructions || '',
       supplements: '',
       weeklyGroceryList: []
     };
@@ -885,6 +889,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
     setPlanHistory([]);
     setHasGeneratedPlan(true);
     setShowTemplateOptions(false);
+    setTemplateSearch('');
     toast.success('Template loaded successfully!');
   };
 
@@ -2097,8 +2102,21 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
           <div className="bg-white rounded-lg p-6 max-w-2xl mx-4 max-h-[80vh] overflow-y-auto">
             <h3 className="text-lg font-semibold mb-4">Choose Diet Chart Template</h3>
-            
+
             <div className="space-y-4">
+              {!loadingTemplates && templates.length > 0 && (
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    placeholder="Search templates by name, category, or description..."
+                    value={templateSearch}
+                    onChange={(e) => setTemplateSearch(e.target.value)}
+                    className="pl-9"
+                    autoFocus
+                  />
+                </div>
+              )}
+
               {loadingTemplates && (
                 <div className="flex items-center justify-center py-4">
                   <Loader2 className="h-4 w-4 animate-spin mr-2" />
@@ -2112,11 +2130,27 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                 </div>
               )}
 
-              {!loadingTemplates && templates.length > 0 && (
+              {!loadingTemplates && templates.length > 0 && (() => {
+                const filteredTemplates = templates.filter((t) => {
+                  if (!templateSearch.trim()) return true;
+                  const q = templateSearch.toLowerCase();
+                  return t.name.toLowerCase().includes(q)
+                    || t.category.toLowerCase().includes(q)
+                    || (t.description?.toLowerCase().includes(q) ?? false);
+                });
+                return (
                 <div className="space-y-2">
-                  <Label>Available Templates</Label>
+                  <Label>
+                    Available Templates
+                    {templateSearch.trim() && ` (${filteredTemplates.length} match${filteredTemplates.length === 1 ? '' : 'es'})`}
+                  </Label>
                   <div className="border rounded-lg max-h-60 overflow-y-auto">
-                    {templates.map((template) => (
+                    {filteredTemplates.length === 0 && (
+                      <div className="p-3 text-sm text-muted-foreground text-center">
+                        No templates match "{templateSearch}"
+                      </div>
+                    )}
+                    {filteredTemplates.map((template) => (
                       <div
                         key={template.id}
                         className="p-3 border-b hover:bg-muted/50 cursor-pointer last:border-b-0"
@@ -2146,15 +2180,17 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                     ))}
                   </div>
                 </div>
-              )}
+                );
+              })()}
             </div>
 
             <div className="flex gap-3 justify-end mt-6">
-              <Button 
-                variant="outline" 
+              <Button
+                variant="outline"
                 onClick={() => {
                   setShowTemplateOptions(false);
                   setSelectedTemplate(null);
+                  setTemplateSearch('');
                 }}
               >
                 Cancel

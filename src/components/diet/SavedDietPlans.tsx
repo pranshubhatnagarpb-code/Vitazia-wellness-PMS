@@ -3,13 +3,10 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Eye, Trash2, Download, Search, Calendar, User, Copy, Loader2, Edit, Check, X, Globe, EyeOff } from 'lucide-react';
-import { openDietPlanForPrint, buildMealTimeGrid } from '@/lib/dietPlanPdf';
-import type { ModifiedMealSlot } from '@/lib/dietPlanPdf';
+import { Eye, Trash2, Download, Search, Calendar, User, Copy, Loader2, Edit, Globe, EyeOff } from 'lucide-react';
+import { openDietPlanForPrint, buildDietPlanPreviewHtml } from '@/lib/dietPlanPdf';
 import { useSavedDietPlans, useDeleteDietPlan } from '@/hooks/useDietPlans';
 import { usePublishDietPlan, useUnpublishDietPlan, getDietPlanFileSignedUrl } from '@/hooks/useDietPlanFiles';
 import { supabase } from '@/integrations/supabase/client';
@@ -369,13 +366,14 @@ const SavedDietPlans = () => {
         </div>
       )}
 
-      {/* View Plan Dialog */}
+      {/* View Plan Dialog — renders the exact same document Download produces,
+          so reviewing here and downloading never show different content. */}
       <Dialog open={!!selectedPlan} onOpenChange={() => setSelectedPlan(null)}>
-        <DialogContent className="max-w-4xl max-h-[80vh] overflow-y-auto">
-          <DialogHeader>
+        <DialogContent className="max-w-5xl h-[90vh] flex flex-col p-0 gap-0">
+          <DialogHeader className="px-6 py-4 border-b shrink-0">
             <DialogTitle>{selectedPlan?.plan_name}</DialogTitle>
           </DialogHeader>
-          {selectedPlan && <PlanDetailView plan={selectedPlan} />}
+          {selectedPlan && <PlanPreviewFrame plan={selectedPlan} />}
         </DialogContent>
       </Dialog>
 
@@ -412,216 +410,66 @@ const SavedDietPlans = () => {
   );
 };
 
-const PlanDetailView = ({ plan }: { plan: any }) => {
-  const isAI = plan.is_ai_generated && plan.ai_plan_data;
-  const [editingServingSize, setEditingServingSize] = useState(false);
-  const [servingSizeValue, setServingSizeValue] = useState('');
+// Renders the plan exactly as Download would produce it — a raw-uploaded
+// PDF is embedded as-is (same file Download opens); everything else is
+// built through the same buildDietPlanPreviewHtml used by openDietPlanForPrint,
+// so View and Download can never show different content again.
+const PlanPreviewFrame = ({ plan }: { plan: any }) => {
+  const [state, setState] = useState<{ kind: 'loading' } | { kind: 'pdf'; url: string } | { kind: 'html'; html: string } | { kind: 'error'; message: string }>({ kind: 'loading' });
 
-  const handleEditServingSize = () => {
-    const aiData = plan.ai_plan_data as any;
-    setServingSizeValue(aiData?.servingSize || '1 bowl is 250ml, 1 cup 150ml, 1 katori 100ml');
-    setEditingServingSize(true);
-  };
+  React.useEffect(() => {
+    let cancelled = false;
+    setState({ kind: 'loading' });
 
-  const handleSaveServingSize = async () => {
-    try {
-      const aiData = plan.ai_plan_data as any;
-      const updatedAiData = { ...aiData, servingSize: servingSizeValue };
-      
-      const { error } = await supabase
-        .from('diet_plans')
-        .update({ ai_plan_data: updatedAiData })
-        .eq('id', plan.id);
+    const attachedFile = !plan.is_ai_generated
+      ? (plan.client_diet_plan_files as any[] | undefined)?.[0]
+      : undefined;
 
-      if (error) throw error;
+    (async () => {
+      try {
+        if (attachedFile?.file_path) {
+          const signedUrl = await getDietPlanFileSignedUrl(attachedFile.file_path);
+          if (!cancelled) setState({ kind: 'pdf', url: signedUrl });
+          return;
+        }
+        const html = await buildDietPlanPreviewHtml(plan);
+        if (cancelled) return;
+        if (!html) {
+          setState({ kind: 'error', message: 'This plan has no content to preview yet.' });
+          return;
+        }
+        setState({ kind: 'html', html });
+      } catch (e: any) {
+        if (!cancelled) setState({ kind: 'error', message: e?.message || 'Failed to load preview' });
+      }
+    })();
 
-      // Update local plan data
-      plan.ai_plan_data = updatedAiData;
-      
-      toast.success('Serving size updated successfully!');
-      setEditingServingSize(false);
-    } catch (error: any) {
-      console.error('Error updating serving size:', error);
-      toast.error('Failed to update serving size');
-    }
-  };
+    return () => { cancelled = true; };
+  }, [plan.id]);
 
-  if (isAI) {
-    const aiData = plan.ai_plan_data as any;
-
-    if (aiData?.planFormat === 'modified') {
-      const mealSlots: ModifiedMealSlot[] = aiData?.modifiedMealSlots || [];
-      const points: string[] = aiData?.modifiedPoints || [];
-
-      return (
-        <div className="space-y-4">
-          <div className="flex gap-3">
-            <Badge>{plan.status}</Badge>
-            <Badge variant="outline" className="border-amber-500 text-amber-600">Modified Diet Plan</Badge>
-          </div>
-          <p className="text-sm text-muted-foreground"><strong>Client:</strong> {plan.clients?.name}</p>
-          <h3 className="text-center font-semibold">{aiData?.modifiedTitle || 'MODIFIED DIET PLAN'}</h3>
-          <div className="space-y-3">
-            {mealSlots.map((slot, i) => (
-              <div key={i}>
-                <p className="font-semibold text-sm">{slot.label}{slot.time ? ` (${slot.time})` : ''}</p>
-                <p className="text-sm text-muted-foreground whitespace-pre-wrap">{slot.description}</p>
-              </div>
-            ))}
-          </div>
-          {points.length > 0 && (
-            <div>
-              <h4 className="font-semibold mb-1">Points to remember</h4>
-              <ol className="text-sm text-muted-foreground list-decimal pl-4 space-y-0.5">
-                {points.map((p, i) => <li key={i}>{p}</li>)}
-              </ol>
-            </div>
-          )}
-        </div>
-      );
-    }
-
-    const dayGroups = aiData?.dayGroups || [];
-    const affirmations = aiData?.affirmations || [];
-    const importantNotes = aiData?.importantNotes || [];
-
+  if (state.kind === 'loading') {
     return (
-      <div className="space-y-4">
-        <div className="flex gap-3">
-          <Badge>{plan.status}</Badge>
-          <Badge variant="outline" className="border-primary text-primary">AI Generated</Badge>
-        </div>
-        <p className="text-sm text-muted-foreground"><strong>Client:</strong> {plan.clients?.name}</p>
-        {plan.instructions && <p className="text-sm"><strong>Instructions:</strong> {plan.instructions}</p>}
-
-        {affirmations.length > 0 && (
-          <div className="p-3 rounded-lg bg-accent/50">
-            <h4 className="font-semibold mb-1 text-sm">Affirmations</h4>
-            <ul className="text-sm text-muted-foreground list-disc pl-4 space-y-0.5">
-              {affirmations.map((a: string, i: number) => <li key={i}>{a}</li>)}
-            </ul>
-          </div>
-        )}
-
-        {(() => {
-          const { columns, rows } = buildMealTimeGrid(dayGroups);
-          if (columns.length === 0) return null;
-          return (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Date - Day</TableHead>
-                  {columns.map((c, ci) => (
-                    <TableHead key={ci}>{c.period}{c.time ? ` - ${c.time}` : ''}</TableHead>
-                  ))}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((row, ri) => (
-                  <TableRow key={ri}>
-                    <TableCell className="font-medium">
-                      <div>{row.dateLabel}</div>
-                      {row.dayName && (
-                        <div className="text-xs text-muted-foreground uppercase">{row.dayName}</div>
-                      )}
-                    </TableCell>
-                    {row.cells.map((cell, ci) => (
-                      <TableCell key={ci} className="whitespace-pre-wrap">{cell || '-'}</TableCell>
-                    ))}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          );
-        })()}
-
-        {aiData?.servingSize && (
-          <div className="text-sm">
-            {editingServingSize ? (
-              <div className="flex items-start gap-2">
-                <Textarea 
-                  value={servingSizeValue} 
-                  onChange={e => setServingSizeValue(e.target.value)} 
-                  className="flex-1 min-h-[60px]"
-                  placeholder="Enter serving size guidelines..."
-                />
-                <div className="flex flex-col gap-1">
-                  <Button size="icon" variant="ghost" onClick={handleSaveServingSize}>
-                    <Check className="h-4 w-4 text-green-600" />
-                  </Button>
-                  <Button size="icon" variant="ghost" onClick={() => setEditingServingSize(false)}>
-                    <X className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-center justify-between group">
-                <p><strong>Serving Size:</strong> {aiData.servingSize}</p>
-                <Button 
-                  size="sm" 
-                  variant="ghost" 
-                  onClick={handleEditServingSize}
-                  className="opacity-0 group-hover:opacity-100 transition-opacity"
-                >
-                  <Edit className="h-3 w-3" />
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {importantNotes.length > 0 && (
-          <div>
-            <h4 className="font-semibold mb-1">Important Notes</h4>
-            <ul className="text-sm text-muted-foreground list-disc pl-4 space-y-0.5">
-              {importantNotes.map((n: string, i: number) => <li key={i}>{n}</li>)}
-            </ul>
-          </div>
-        )}
-
-        {aiData?.skinCareTips && (
-          <div><h4 className="font-semibold mb-1">Skin Care Tips</h4><p className="text-sm text-muted-foreground">{aiData.skinCareTips}</p></div>
-        )}
-        {aiData?.hairCareTips && (
-          <div><h4 className="font-semibold mb-1">Hair Care Tips</h4><p className="text-sm text-muted-foreground">{aiData.hairCareTips}</p></div>
-        )}
+      <div className="flex-1 flex items-center justify-center text-muted-foreground">
+        <Loader2 className="h-5 w-5 mr-2 animate-spin" /> Loading preview...
       </div>
     );
   }
 
-  const days = (plan.diet_plan_days || []).sort((a: any, b: any) => (a.sort_order || 0) - (b.sort_order || 0));
+  if (state.kind === 'error') {
+    return (
+      <div className="flex-1 flex items-center justify-center text-muted-foreground text-sm p-6 text-center">
+        {state.message}
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-4">
-      <Badge>{plan.status}</Badge>
-      <p className="text-sm text-muted-foreground"><strong>Client:</strong> {plan.clients?.name}</p>
-      {plan.instructions && <p className="text-sm"><strong>Instructions:</strong> {plan.instructions}</p>}
-
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Day</TableHead>
-            <TableHead>Breakfast</TableHead>
-            <TableHead>Lunch</TableHead>
-            <TableHead>Snacks</TableHead>
-            <TableHead>Dinner</TableHead>
-            <TableHead>Calories</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {days.map((d: any) => (
-            <TableRow key={d.id}>
-              <TableCell className="font-medium">{d.day_label}</TableCell>
-              <TableCell>{d.breakfast_option?.name || '-'}</TableCell>
-              <TableCell>{d.lunch_option?.name || '-'}</TableCell>
-              <TableCell>{d.snacks_option?.name || '-'}</TableCell>
-              <TableCell>{d.dinner_option?.name || '-'}</TableCell>
-              <TableCell className="font-semibold">{d.total_calories || 0} kcal</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
+    <iframe
+      title="Diet plan preview"
+      className="flex-1 w-full border-0"
+      src={state.kind === 'pdf' ? state.url : undefined}
+      srcDoc={state.kind === 'html' ? state.html : undefined}
+    />
   );
 };
 

@@ -191,7 +191,7 @@ export async function fetchAffiliateProductsForPlan(
 // Helpers
 // ---------------------------------------------------------------------------
 
-function calculateAge(dateOfBirth: string): number | string {
+export function calculateAge(dateOfBirth: string): number | string {
   const birthDate = new Date(dateOfBirth);
   const today = new Date();
   let age = today.getFullYear() - birthDate.getFullYear();
@@ -440,7 +440,7 @@ export function buildDietPlanHtml(
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 25px 35px; color: #334155; font-size: 11px; line-height: 1.4; }
     .header { text-align: center; margin-bottom: 25px; border-bottom: 2px solid #00a896; padding-bottom: 15px; }
-    .header img { width: 70px; height: auto; margin-bottom: 8px; }
+    .header img { width: 105px; height: auto; margin-bottom: 8px; }
     .header h1 { color: #00a896; font-size: 20px; margin-bottom: 5px; }
     .header p { color: #64748b; font-size: 12px; }
     .client-details { background: #f0fdff; border: 1px solid #b3e5e0; border-radius: 8px; padding: 15px; margin-bottom: 20px; }
@@ -701,7 +701,7 @@ function buildRichAIPlanHtml(
     *{margin:0;padding:0;box-sizing:border-box}
     body{font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;padding:25px 35px;color:#333;font-size:11px;line-height:1.4}
     .header{text-align:center;margin-bottom:25px;border-bottom:2px solid #5a7a32;padding-bottom:15px}
-    .header img{width:80px;height:auto;margin-bottom:10px}
+    .header img{width:105px;height:auto;margin-bottom:10px}
     .header h1{color:#5a7a32;font-size:20px;margin-bottom:5px}
     .header p{color:#666;font-size:12px}
     .client-details{background:#f0f7ff;border:1px solid #b3d1ff;border-radius:8px;padding:15px;margin-bottom:20px}
@@ -806,19 +806,17 @@ function buildRichAIPlanHtml(
 }
 
 // ---------------------------------------------------------------------------
-// Opens the plan in a new tab for browser print / Save as PDF
+// Builds the exact same HTML used for download/print, as a plain string —
+// shared by openDietPlanForPrint (download) and the Saved Diet Plans "View"
+// dialog (preview), so the two can never drift apart again.
 // ---------------------------------------------------------------------------
 
-export async function openDietPlanForPrint(plan: any): Promise<void> {
+export async function buildDietPlanPreviewHtml(plan: any): Promise<string | null> {
   const isAI = plan.is_ai_generated && plan.ai_plan_data;
 
   if (!isAI) {
     // Non-AI structured plan — use the simple table layout
-    const html = buildDietPlanHtml(plan);
-    if (!html) return;
-    const w = window.open('', '_blank');
-    if (w) { w.document.write(html); w.document.close(); w.print(); }
-    return;
+    return buildDietPlanHtml(plan) || null;
   }
 
   // Fetch logo, recipes and affiliate products in parallel
@@ -863,7 +861,16 @@ export async function openDietPlanForPrint(plan: any): Promise<void> {
     duration: String(dayCount),
   };
 
-  const html = buildRichAIPlanHtml(aiData, client, planMeta, recipes, affiliateProducts, logoDataUrl);
+  return buildRichAIPlanHtml(aiData, client, planMeta, recipes, affiliateProducts, logoDataUrl);
+}
+
+// ---------------------------------------------------------------------------
+// Opens the plan in a new tab for browser print / Save as PDF
+// ---------------------------------------------------------------------------
+
+export async function openDietPlanForPrint(plan: any): Promise<void> {
+  const html = await buildDietPlanPreviewHtml(plan);
+  if (!html) return;
   const w = window.open('', '_blank');
   if (w) { w.document.write(html); w.document.close(); w.print(); }
 }

@@ -404,7 +404,14 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
 
       let uploaded;
       try {
-        uploaded = await uploadPdf.mutateAsync({ clientId, dietPlanId: planRow.id, file: pdfFile, clientName: client?.name });
+        uploaded = await uploadPdf.mutateAsync({
+          clientId,
+          dietPlanId: planRow.id,
+          file: pdfFile,
+          clientName: client?.name,
+          client,
+          date: startDate,
+        });
       } catch {
         return; // useUploadDietPlanFile already surfaced an error toast
       }
