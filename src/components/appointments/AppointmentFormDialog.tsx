@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { useActiveClients } from '@/hooks/useClients';
+import { useClients } from '@/hooks/useClients';
 import { useCreateAppointment, useUpdateAppointment, type Appointment } from '@/hooks/useAppointments';
 
 interface Props {
@@ -27,7 +27,7 @@ export const AppointmentFormDialog = ({ trigger, appointment }: Props) => {
   const [type, setType] = useState('consultation');
   const [notes, setNotes] = useState('');
 
-  const { data: clients = [] } = useActiveClients();
+  const { data: clients = [] } = useClients();
   const createAppointment = useCreateAppointment();
   const updateAppointment = useUpdateAppointment();
   const isPending = createAppointment.isPending || updateAppointment.isPending;

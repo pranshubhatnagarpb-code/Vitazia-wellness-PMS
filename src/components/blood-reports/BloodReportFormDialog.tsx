@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useActiveClients } from '@/hooks/useClients';
+import { useClients } from '@/hooks/useClients';
 import { BloodReportInput, BloodReportWithClient } from '@/hooks/useBloodReports';
 import { BLOOD_MARKERS, BloodMarkerKey } from '@/lib/bloodMarkers';
 import { extractFromFiles, ExtractedValues } from '@/lib/bloodReportParser';
@@ -40,7 +40,7 @@ const parseOptionalNumber = (v: string): number | null => {
 };
 
 export const BloodReportFormDialog = ({ open, onOpenChange, report, defaultClientId, onSubmit, isLoading }: Props) => {
-  const { data: clients = [] } = useActiveClients();
+  const { data: clients = [] } = useClients();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [parsing, setParsing] = useState(false);
   const [warnings, setWarnings] = useState<string[]>([]);

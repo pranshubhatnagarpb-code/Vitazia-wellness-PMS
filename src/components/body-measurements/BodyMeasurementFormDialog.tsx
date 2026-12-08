@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useActiveClients } from '@/hooks/useClients';
+import { useClients } from '@/hooks/useClients';
 import { BodyMeasurement, BodyMeasurementInput } from '@/hooks/useBodyMeasurements';
 
 interface BodyMeasurementFormData {
@@ -104,7 +104,7 @@ const measurementFields: Array<{ key: keyof Omit<BodyMeasurementFormData, 'clien
 
 export const BodyMeasurementFormDialog = ({ open, onOpenChange, measurement, defaultClientId, onSubmit, isLoading }: Props) => {
   const [formData, setFormData] = useState<BodyMeasurementFormData>(emptyFormData);
-  const { data: clients = [] } = useActiveClients();
+  const { data: clients = [] } = useClients();
   const isEdit = !!measurement;
 
   useEffect(() => {

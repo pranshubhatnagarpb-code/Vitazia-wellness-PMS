@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart';
 import { Badge } from '@/components/ui/badge';
-import { useActiveClients } from '@/hooks/useClients';
+import { useClients } from '@/hooks/useClients';
 import {
   BloodReportInput,
   BloodReportWithClient,
@@ -39,7 +39,7 @@ const formatVal = (v: number | null | undefined, unit?: string) =>
   v === null || v === undefined ? '—' : `${v}${unit ? ' ' + unit : ''}`;
 
 const BloodReports = () => {
-  const { data: clients = [] } = useActiveClients();
+  const { data: clients = [] } = useClients();
   const [selectedClientId, setSelectedClientId] = useState<string>('all');
   const [tab, setTab] = useState('history');
   const [formOpen, setFormOpen] = useState(false);

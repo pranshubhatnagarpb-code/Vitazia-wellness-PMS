@@ -44,6 +44,7 @@ const Clients = () => {
   const [clientToDelete, setClientToDelete] = useState<Client | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [expiryFilter, setExpiryFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
   const [portalDialogOpen, setPortalDialogOpen] = useState(false);
   const [portalClient, setPortalClient] = useState<Client | null>(null);
 
@@ -162,20 +163,26 @@ const Clients = () => {
     setDeleteDialogOpen(true);
   };
 
-  // Filter clients based on search term and expiry status
+  // Filter clients based on search term, active/inactive status, and expiry status
   const filteredClients = useMemo(() => {
-    let filtered = clients;
-    
     const lowerSearchTerm = searchTerm.toLowerCase();
-    return clients.filter(client => 
-      client.name.toLowerCase().includes(lowerSearchTerm) ||
-      client.client_code?.toLowerCase().includes(lowerSearchTerm) ||
-      client.phone?.includes(searchTerm) ||
-      client.email?.toLowerCase().includes(lowerSearchTerm) ||
-      client.goal?.toLowerCase().includes(lowerSearchTerm) ||
-      (client.is_active ? 'active' : 'inactive').includes(lowerSearchTerm)
-    );
-  }, [clients, searchTerm]);
+    return clients.filter(client => {
+      const matchesSearch =
+        client.name.toLowerCase().includes(lowerSearchTerm) ||
+        client.client_code?.toLowerCase().includes(lowerSearchTerm) ||
+        client.phone?.includes(searchTerm) ||
+        client.email?.toLowerCase().includes(lowerSearchTerm) ||
+        client.goal?.toLowerCase().includes(lowerSearchTerm) ||
+        (client.is_active ? 'active' : 'inactive').includes(lowerSearchTerm);
+
+      const matchesStatus =
+        statusFilter === 'all' ||
+        (statusFilter === 'active' && client.is_active) ||
+        (statusFilter === 'inactive' && !client.is_active);
+
+      return matchesSearch && matchesStatus;
+    });
+  }, [clients, searchTerm, statusFilter]);
 
   // Clear search function
   const clearSearch = () => {
@@ -352,6 +359,20 @@ const Clients = () => {
         </div>
         
         <div className="flex items-center gap-2">
+          <span className="text-sm text-muted-foreground">Status:</span>
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="w-28">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All</SelectItem>
+              <SelectItem value="active">Active</SelectItem>
+              <SelectItem value="inactive">Inactive</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="flex items-center gap-2">
           <span className="text-sm text-muted-foreground">Plan expiry Filter:</span>
           <Select value={expiryFilter} onValueChange={setExpiryFilter}>
             <SelectTrigger className="w-32">
@@ -375,9 +396,10 @@ const Clients = () => {
             {searchTerm ? "Search Results" : "All Clients"}
           </h2>
           <p className="text-sm text-muted-foreground">
-            {searchTerm ? "Clients matching your search criteria" : "List of all registered clients"} • 
-            Showing <span className="font-medium text-foreground">{filteredClients.length}</span> 
+            {searchTerm ? "Clients matching your search criteria" : "List of all registered clients"} •
+            Showing <span className="font-medium text-foreground">{filteredClients.length}</span>
             {filteredClients.length === 1 ? ' client' : ' clients'}
+            {statusFilter !== 'all' && ` (${statusFilter})`}
             {expiryFilter !== 'all' && ` with ${expiryFilter} expiry status`}
           </p>
         </div>

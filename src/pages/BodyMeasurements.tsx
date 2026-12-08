@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart';
-import { useActiveClients } from '@/hooks/useClients';
+import { useClients } from '@/hooks/useClients';
 import { BodyMeasurementInput, BodyMeasurementWithClientName, useBodyMeasurements, useCreateBodyMeasurement, useDeleteBodyMeasurement, useUpdateBodyMeasurement } from '@/hooks/useBodyMeasurements';
 import { Home, ChevronRight, Activity, Plus, Pencil, Trash2, Scale, Ruler, TrendingUp } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -70,7 +70,7 @@ const getLatestAndPrevious = (measurements: BodyMeasurementWithClientName[]) => 
 };
 
 const BodyMeasurements = () => {
-  const { data: clients = [] } = useActiveClients();
+  const { data: clients = [] } = useClients();
   const [selectedClientId, setSelectedClientId] = useState<string>('all');
   const [tab, setTab] = useState('history');
   const [selectedParam, setSelectedParam] = useState<keyof typeof chartConfig>('waist');
