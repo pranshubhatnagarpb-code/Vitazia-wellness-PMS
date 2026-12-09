@@ -290,7 +290,13 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
   const [hasInitializedEditableStates, setHasInitializedEditableStates] = useState(false);
   const [userManuallySetStartDate, setUserManuallySetStartDate] = useState(false);
   const [userManuallySetDayCount, setUserManuallySetDayCount] = useState(false);
-  const { data: templates = [], isLoading: loadingTemplates } = useDietChartTemplates();
+  const { data: allTemplates = [], isLoading: loadingTemplates } = useDietChartTemplates();
+  // This editor only ever builds a day/meal grid (dayGroups always assumed
+  // non-empty below) — a "Modified" template (template_data: []) loaded
+  // here would leave dayGroups empty and crash the table UI. Modified
+  // templates are applied from the Diet Section's own Modified-mode editor
+  // instead, so they're filtered out of this picker entirely.
+  const templates = allTemplates.filter((t) => t.template_data.length > 0);
   const [showDaySyncDialog, setShowDaySyncDialog] = useState(false);
   const [sourceDayIndex, setSourceDayIndex] = useState<number | null>(null);
   const [targetDayIndex, setTargetDayIndex] = useState<string>('all');

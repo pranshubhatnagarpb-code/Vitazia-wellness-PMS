@@ -345,6 +345,24 @@ export function parseModifiedDietPlanText(raw: string): { title: string; mealSlo
   return { title: title || 'MODIFIED DIET PLAN', mealSlots, points };
 }
 
+// Inverse of parseModifiedDietPlanText — turns an edited {title, mealSlots,
+// points} back into the same raw-text shape the parser expects, so a
+// Modified-format template can store it in diet_chart_templates.instructions
+// (same convention as a Word-imported template) and still be re-parsed
+// losslessly later, without any schema change.
+export function serializeModifiedPlanText(data: { title: string; mealSlots: ModifiedMealSlot[]; points: string[] }): string {
+  const parts: string[] = [];
+  if (data.title) parts.push(data.title);
+  data.mealSlots.forEach((slot) => {
+    const header = slot.time ? `${slot.label} (${slot.time})` : slot.label;
+    parts.push([header, slot.description].filter(Boolean).join('\n'));
+  });
+  if (data.points.length > 0) {
+    parts.push(['Points to remember :', ...data.points.map((p, i) => `${i + 1}. ${p}`)].join('\n'));
+  }
+  return parts.join('\n\n');
+}
+
 // Renders the body (title + slots + points) for a saved modified-format
 // plan's `ai_plan_data`. Shared by both PDF HTML builders below so the
 // header/footer theme differs but the content layout stays identical.
@@ -513,12 +531,13 @@ export function buildDietPlanHtml(
     </ul>
   </div>` : ''}
 
+  ${(aiData.skinCareTips || aiData.hairCareTips || aiData.healthNotes || aiData.supplements) ? `
   <div class="tips-grid">
     ${aiData.skinCareTips ? `<div class="tip-card"><h4>🌸 Skin Care Tips</h4><p>${aiData.skinCareTips}</p></div>` : ''}
     ${aiData.hairCareTips ? `<div class="tip-card"><h4>💇 Hair Care Tips</h4><p>${aiData.hairCareTips}</p></div>` : ''}
     ${aiData.healthNotes ? `<div class="tip-card"><h4>🏥 Health Notes</h4><p>${aiData.healthNotes}</p></div>` : ''}
-    <div class="tip-card"><h4>💊 Recommended Supplements</h4><p>${aiData.supplements || 'No supplements specified'}</p></div>
-  </div>
+    ${aiData.supplements ? `<div class="tip-card"><h4>💊 Recommended Supplements</h4><p>${aiData.supplements}</p></div>` : ''}
+  </div>` : ''}
 
   ${(aiData.weeklyGroceryList?.length ?? 0) > 0 ? `
   <div class="important-notes" style="background:#f0f7ff;border:1px solid #b3d1ff;border-radius:8px;padding:15px;margin-bottom:20px;">
@@ -790,12 +809,13 @@ function buildRichAIPlanHtml(
       </div>`).join('')}
   </div>` : ''}
 
+  ${(aiData.skinCareTips || aiData.hairCareTips || aiData.healthNotes || aiData.supplements) ? `
   <div class="tips-grid">
     ${aiData.skinCareTips ? `<div class="tip-card"><h4>✨ Skin Care Tips</h4><p>${aiData.skinCareTips}</p></div>` : ''}
     ${aiData.hairCareTips ? `<div class="tip-card"><h4>💇 Hair Care Tips</h4><p>${aiData.hairCareTips}</p></div>` : ''}
     ${aiData.healthNotes ? `<div class="tip-card"><h4>🏥 Health Notes</h4><p>${aiData.healthNotes}</p></div>` : ''}
-    <div class="tip-card"><h4>💊 Recommended Supplements</h4><p>${aiData.supplements ?? 'No supplements specified'}</p></div>
-  </div>
+    ${aiData.supplements ? `<div class="tip-card"><h4>💊 Recommended Supplements</h4><p>${aiData.supplements}</p></div>` : ''}
+  </div>` : ''}
 
   ${recipesHtml}
   ${affiliateHtml}
@@ -881,18 +901,11 @@ export async function openDietPlanForPrint(plan: any): Promise<void> {
 // ---------------------------------------------------------------------------
 
 export async function generateDietPlanPdfBlob(plan: any): Promise<Blob | null> {
-  let logoDataUrl = '';
-  try {
-    const res = await fetch('/vitazia-logo.jpg');
-    const blob = await res.blob();
-    logoDataUrl = await new Promise<string>((resolve) => {
-      const reader = new FileReader();
-      reader.onloadend = () => resolve(reader.result as string);
-      reader.readAsDataURL(blob);
-    });
-  } catch { /* render without logo */ }
-
-  const html = buildDietPlanHtml(plan, [], [], logoDataUrl);
+  // Reuses the exact same HTML the "View" dialog previews (including the
+  // richer themed layout + recipes/affiliate products for AI/modified
+  // plans), so the file actually stored for the client is pixel-identical
+  // to what staff reviewed before publishing.
+  const html = await buildDietPlanPreviewHtml(plan);
   if (!html) return null;
 
   const container = document.createElement('div');

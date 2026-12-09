@@ -11,11 +11,14 @@ import { Home, ChevronRight, Download, Mail, Plus, Trash2, ClipboardList, FilePl
 import { useDietOptions, DietOption } from '@/hooks/useDietOptions';
 import { useMealRecipeSummaries } from '@/hooks/useMealRecipes';
 import { useActiveClients } from '@/hooks/useClients';
-import { useCreateDietPlan } from '@/hooks/useDietPlans';
+import { useCreateDietPlan, useCreateModifiedDietPlan } from '@/hooks/useDietPlans';
+import { useDietChartTemplates } from '@/hooks/useDietChartTemplates';
 import { toast } from 'sonner';
 import { AIDietPlanGenerator } from '@/components/diet/AIDietPlanGenerator';
 import { ImportDietPlanDialog } from '@/components/diet/ImportDietPlanDialog';
 import { MealOptionCombobox } from '@/components/diet/MealOptionCombobox';
+import { ModifiedDietPlanEditor, EMPTY_MODIFIED_PLAN_VALUE, type ModifiedPlanValue } from '@/components/diet/ModifiedDietPlanEditor';
+import { parseModifiedDietPlanText } from '@/lib/dietPlanPdf';
 import SavedDietPlans from '@/components/diet/SavedDietPlans';
 
 interface DayPlan {
@@ -53,6 +56,60 @@ const DietSection = () => {
   const { data: mealRecipes = [] } = useMealRecipeSummaries();
   const { data: clients = [], isLoading: clientsLoading } = useActiveClients();
   const createDietPlan = useCreateDietPlan();
+
+  // "Modified" diet plan — a flat list of meal time-slots + "Points to
+  // remember", no day grid. Kept as a sibling mode to the tabular builder
+  // above, rather than its own page, so staff pick the chart format once
+  // per plan via the toggle below.
+  const [planType, setPlanType] = useState<'tabular' | 'modified'>('tabular');
+  const [modifiedClient, setModifiedClient] = useState('');
+  const [modifiedStartDate, setModifiedStartDate] = useState(new Date().toISOString().split('T')[0]);
+  const [modifiedWeekNumber, setModifiedWeekNumber] = useState('');
+  const [modifiedTemplateId, setModifiedTemplateId] = useState('');
+  const [modifiedValue, setModifiedValue] = useState<ModifiedPlanValue>(EMPTY_MODIFIED_PLAN_VALUE);
+
+  const { data: allTemplates = [] } = useDietChartTemplates();
+  const modifiedTemplates = allTemplates.filter((t) => t.template_data.length === 0);
+  const createModifiedPlan = useCreateModifiedDietPlan();
+
+  const applyModifiedTemplate = (templateId: string) => {
+    setModifiedTemplateId(templateId);
+    if (!templateId) {
+      setModifiedValue(EMPTY_MODIFIED_PLAN_VALUE);
+      return;
+    }
+    const template = modifiedTemplates.find((t) => t.id === templateId);
+    if (!template) return;
+    const parsed = parseModifiedDietPlanText(template.instructions || '');
+    setModifiedValue({ title: parsed.title, mealSlots: parsed.mealSlots, points: parsed.points });
+  };
+
+  const saveModifiedPlan = async () => {
+    if (!modifiedClient) {
+      toast.error('Please select a client');
+      return;
+    }
+    if (modifiedValue.mealSlots.length === 0) {
+      toast.error('Add at least one meal time-slot');
+      return;
+    }
+    try {
+      await createModifiedPlan.mutateAsync({
+        client_id: modifiedClient,
+        start_date: modifiedStartDate,
+        week_number: modifiedWeekNumber ? parseInt(modifiedWeekNumber, 10) : undefined,
+        title: modifiedValue.title,
+        mealSlots: modifiedValue.mealSlots,
+        points: modifiedValue.points,
+      });
+      setModifiedClient('');
+      setModifiedWeekNumber('');
+      setModifiedTemplateId('');
+      setModifiedValue(EMPTY_MODIFIED_PLAN_VALUE);
+    } catch {
+      // useCreateModifiedDietPlan already toasts the error
+    }
+  };
 
   const breakfastOptions = dietOptions.filter(opt => opt.meal_type === 'breakfast');
   const lunchOptions = dietOptions.filter(opt => opt.meal_type === 'lunch');
@@ -267,21 +324,97 @@ const DietSection = () => {
         </TabsList>
 
         <TabsContent value="create">
-          <div className="flex justify-end gap-2 mb-6">
-            <ImportDietPlanDialog />
-            <Button variant="outline" onClick={generatePDF}>
-              <Download className="h-4 w-4 mr-2" />
-              Download PDF
-            </Button>
-            <Button variant="outline" onClick={sendEmail}>
-              <Mail className="h-4 w-4 mr-2" />
-              Email PDF
-            </Button>
-            <Button onClick={savePlan} disabled={createDietPlan.isPending} className="gradient-primary text-primary-foreground">
-              {createDietPlan.isPending ? 'Saving...' : 'Save Plan'}
-            </Button>
+          <div className="flex items-center justify-between mb-6">
+            <Tabs value={planType} onValueChange={(v) => setPlanType(v as 'tabular' | 'modified')}>
+              <TabsList>
+                <TabsTrigger value="tabular">Tabular</TabsTrigger>
+                <TabsTrigger value="modified">Modified</TabsTrigger>
+              </TabsList>
+            </Tabs>
+            <div className="flex gap-2">
+              <ImportDietPlanDialog />
+              {planType === 'tabular' && (
+                <>
+                  <Button variant="outline" onClick={generatePDF}>
+                    <Download className="h-4 w-4 mr-2" />
+                    Download PDF
+                  </Button>
+                  <Button variant="outline" onClick={sendEmail}>
+                    <Mail className="h-4 w-4 mr-2" />
+                    Email PDF
+                  </Button>
+                  <Button onClick={savePlan} disabled={createDietPlan.isPending} className="gradient-primary text-primary-foreground">
+                    {createDietPlan.isPending ? 'Saving...' : 'Save Plan'}
+                  </Button>
+                </>
+              )}
+            </div>
           </div>
 
+          {planType === 'modified' ? (
+            <Card className="p-6 shadow-card space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="space-y-2">
+                  <Label>Select Client</Label>
+                  <Select value={modifiedClient} onValueChange={setModifiedClient}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Choose a client" />
+                    </SelectTrigger>
+                    <SelectContent className="bg-popover z-50">
+                      {clients.length === 0 ? (
+                        <div className="px-4 py-3 text-sm text-muted-foreground">No clients yet. Add clients in Clients section first.</div>
+                      ) : (
+                        clients.map((client) => (
+                          <SelectItem key={client.id} value={client.id}>
+                            {client.name}
+                          </SelectItem>
+                        ))
+                      )}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label>Start Date</Label>
+                  <Input type="date" value={modifiedStartDate} onChange={(e) => setModifiedStartDate(e.target.value)} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Week Number (optional)</Label>
+                  <Input
+                    type="number"
+                    min="1"
+                    value={modifiedWeekNumber}
+                    onChange={(e) => setModifiedWeekNumber(e.target.value)}
+                    placeholder="Auto"
+                  />
+                </div>
+              </div>
+
+              {modifiedTemplates.length > 0 && (
+                <div className="space-y-2 max-w-md">
+                  <Label>Start from Modified Template (optional)</Label>
+                  <Select value={modifiedTemplateId} onValueChange={applyModifiedTemplate}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="None — start blank" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {modifiedTemplates.map((t) => (
+                        <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              <ModifiedDietPlanEditor key={modifiedTemplateId || 'blank'} value={modifiedValue} onChange={setModifiedValue} />
+
+              <div className="flex justify-end">
+                <Button onClick={saveModifiedPlan} disabled={createModifiedPlan.isPending} className="gradient-primary text-primary-foreground">
+                  {createModifiedPlan.isPending ? 'Saving...' : 'Save Modified Plan'}
+                </Button>
+              </div>
+            </Card>
+          ) : (
+            <>
           {/* AI Diet Plan Generator */}
           <AIDietPlanGenerator clients={clients} />
 
@@ -443,6 +576,8 @@ const DietSection = () => {
             <Plus className="h-4 w-4 mr-2" />
             Add Another Day
           </Button>
+            </>
+          )}
         </TabsContent>
 
         <TabsContent value="saved">

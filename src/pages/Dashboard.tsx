@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { StatCard } from '@/components/dashboard/StatCard';
 import { InfoCard } from '@/components/dashboard/InfoCard';
@@ -19,6 +20,15 @@ import { Home, ChevronRight, Users, TrendingUp, CalendarClock, ClipboardList, X 
 import { AppointmentFormDialog } from '@/components/appointments/AppointmentFormDialog';
 import { AddPendingClientDialog } from '@/components/dashboard/AddPendingClientDialog';
 import { StatusDot } from '@/components/ui/StatusDot';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+
+const PENDING_REASON_LABELS: Record<string, string> = {
+  no_plan: 'No plan on file',
+  due_today: 'Due today',
+  overdue: 'Overdue',
+  meeting_today: 'Meeting today',
+  manual: 'Manually added',
+};
 
 const Dashboard = () => {
   const { data: stats, isLoading: statsLoading } = useDashboardStats();
@@ -30,6 +40,11 @@ const Dashboard = () => {
   const { data: atRiskClients = [] } = useAtRiskClients();
   const dismissPendingClient = useDismissPendingClient();
   const removePendingOverride = useRemovePendingOverride();
+  const [pendingFilter, setPendingFilter] = useState<string>('all');
+  const filteredAtRiskClients = atRiskClients.filter(
+    (item: any) => pendingFilter === 'all' || item.reason === pendingFilter
+  );
+  const presentReasons = Array.from(new Set(atRiskClients.map((item: any) => item.reason).filter(Boolean)));
 
   const serviceRenewalColumns = [
     { 
@@ -151,7 +166,7 @@ const Dashboard = () => {
         <StatCard
           title="Pending Plans"
           value={String(atRiskClients.length)}
-          tooltip="Active clients whose diet plan is due today or ends in the next 2 days, with how many end on each day over the next month"
+          tooltip="Active clients with no plan on file, or whose current plan is due/overdue as of today, with how many end on each day over the next month"
           icon={<ClipboardList className="h-5 w-5" />}
           iconColor="bg-amber-50 text-amber-600"
         >
@@ -202,7 +217,7 @@ const Dashboard = () => {
 
         <InfoCard
           title="Pending List"
-          tooltip="Clients whose diet plan is due today or ends within 2 days (red or yellow status). Manually add or remove entries with the controls here."
+          tooltip="Clients with no plan on file, or whose plan is due/overdue as of today, plus anyone with a meeting today whose plan isn't already handled. Manually add or remove entries with the controls here."
           customAction={<AddPendingClientDialog />}
         >
           {atRiskClients.length === 0 ? (
@@ -210,27 +225,50 @@ const Dashboard = () => {
               Nothing pending
             </p>
           ) : (
-            <ul className="space-y-2">
-              {atRiskClients.map((item: any) => (
-                <li key={item.id} className="flex items-center gap-2 text-sm group">
-                  <StatusDot color={item.color} size="sm" />
-                  <span>{item.name}</span>
-                  <span className="text-muted-foreground">({item.display})</span>
-                  <button
-                    type="button"
-                    title={item.isManual ? 'Remove from Pending List' : 'Dismiss (hide until manually re-added)'}
-                    className="ml-auto opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive"
-                    onClick={() =>
-                      item.isManual
-                        ? removePendingOverride.mutate(item.id)
-                        : dismissPendingClient.mutate(item.id)
-                    }
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <>
+              {presentReasons.length > 1 && (
+                <Select value={pendingFilter} onValueChange={setPendingFilter}>
+                  <SelectTrigger className="h-7 text-xs w-44 mb-3">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All reasons</SelectItem>
+                    {presentReasons.map((reason) => (
+                      <SelectItem key={reason} value={reason}>
+                        {PENDING_REASON_LABELS[reason] ?? reason}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              {filteredAtRiskClients.length === 0 ? (
+                <p className="text-muted-foreground text-sm text-center py-6">
+                  No clients match this filter
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {filteredAtRiskClients.map((item: any) => (
+                    <li key={item.id} className="flex items-center gap-2 text-sm group">
+                      <StatusDot color={item.color} size="sm" />
+                      <span>{item.name}</span>
+                      <span className="text-muted-foreground">({item.display})</span>
+                      <button
+                        type="button"
+                        title={item.isManual ? 'Remove from Pending List' : 'Dismiss (hide until manually re-added)'}
+                        className="ml-auto opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive"
+                        onClick={() =>
+                          item.isManual
+                            ? removePendingOverride.mutate(item.id)
+                            : dismissPendingClient.mutate(item.id)
+                        }
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
           )}
         </InfoCard>
       </div>

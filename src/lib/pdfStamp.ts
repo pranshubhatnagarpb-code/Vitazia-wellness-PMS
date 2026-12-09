@@ -77,7 +77,8 @@ export async function stampDietPlanPdfHeader(
   for (let i = 0; i < pageCount; i++) {
     const originalPage = pdfDoc.getPage(i);
     const { width, height } = originalPage.getSize();
-    const extraHeight = i === 0 ? HEADER_HEIGHT + KYC_BOX_HEIGHT : HEADER_HEIGHT;
+    const hasKyc = i === 0;
+    const extraHeight = HEADER_HEIGHT + (hasKyc ? KYC_BOX_HEIGHT : 0);
 
     const embeddedPage = await pdfDoc.embedPage(originalPage);
     pdfDoc.removePage(i);
@@ -85,32 +86,39 @@ export async function stampDietPlanPdfHeader(
 
     newPage.drawPage(embeddedPage, { x: 0, y: 0, width, height });
 
+    // Logo/title band is always the very top of the page — headerBottom is
+    // where it ends, with the KYC box (page 1 only) sitting directly below
+    // it, and the original content below that. Previously the KYC box was
+    // drawn above this band instead of below it.
+    const pageTop = height + extraHeight;
+    const headerBottom = pageTop - HEADER_HEIGHT;
+
     newPage.drawLine({
-      start: { x: 0, y: height + 4 },
-      end: { x: width, y: height + 4 },
+      start: { x: 0, y: headerBottom },
+      end: { x: width, y: headerBottom },
       thickness: 1.5,
       color: BRAND_COLOR,
     });
 
     newPage.drawImage(logoImage, {
       x: (width - logoW) / 2,
-      y: height + HEADER_HEIGHT - logoH - 10,
+      y: pageTop - logoH - 10,
       width: logoW,
       height: logoH,
     });
 
-    if (i === 0) {
+    if (hasKyc) {
       newPage.drawText(title, {
         x: Math.max(0, (width - titleWidth) / 2),
-        y: height + 12,
+        y: headerBottom + 12,
         size: titleSize,
         font: titleFont,
         color: BRAND_COLOR,
       });
 
-      // Client Details (KYC) box, sitting above the logo/title band.
-      const boxBottom = height + HEADER_HEIGHT;
-      const boxTop = boxBottom + KYC_BOX_HEIGHT;
+      // Client Details (KYC) box, directly below the logo/title band.
+      const boxBottom = height;
+      const boxTop = headerBottom;
       newPage.drawRectangle({
         x: MARGIN_X,
         y: boxBottom + 4,

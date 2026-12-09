@@ -15,6 +15,8 @@ import { toast } from 'sonner';
 
 // Import the AIDietPlanGenerator component
 import { AIDietPlanGenerator } from './AIDietPlanGenerator';
+import { EditModifiedDietPlanDialog, type ModifiedEditPlanData } from './EditModifiedDietPlanDialog';
+import { EditUploadedDietPlanDialog } from './EditUploadedDietPlanDialog';
 
 const SavedDietPlans = () => {
   const { data: plans = [], isLoading, refetch } = useSavedDietPlans();
@@ -27,6 +29,8 @@ const SavedDietPlans = () => {
   const [isReusing, setIsReusing] = useState<string | null>(null);
   const [showAIGenerator, setShowAIGenerator] = useState(false);
   const [editPlanData, setEditPlanData] = useState<{ id: string; data: any; source: 'draft' | 'reuse' | 'edit'; clientId?: string } | null>(null);
+  const [editModifiedPlan, setEditModifiedPlan] = useState<ModifiedEditPlanData | null>(null);
+  const [editUploadedPlan, setEditUploadedPlan] = useState<{ plan: any; source: 'edit' | 'reuse' } | null>(null);
 
   
   // Calculate week number based on client's diet chart count
@@ -124,9 +128,35 @@ const SavedDietPlans = () => {
     fetchClients();
   }, []);
 
+  // Modified-format plans have no day grid, so AIDietPlanGenerator can't
+  // edit them — route those into EditModifiedDietPlanDialog instead, using
+  // the same ModifiedDietPlanEditor authoring UI they were created with.
+  const openModifiedEditDialog = (plan: any, source: 'edit' | 'reuse') => {
+    const ai = plan.ai_plan_data || {};
+    setEditModifiedPlan({
+      id: plan.id,
+      client_id: plan.client_id,
+      clientName: plan.clients?.name || 'Unknown',
+      source,
+      title: ai.modifiedTitle || '',
+      mealSlots: ai.modifiedMealSlots || [],
+      points: ai.modifiedPoints || [],
+      startDate: ai.editableStartDate || ai.startDate || plan.start_date || new Date().toISOString(),
+      weekNumber: ai.editableWeekNumber ? parseInt(ai.editableWeekNumber, 10) : (plan.week_number || undefined),
+    });
+  };
+
+  const handleEditUploadedPlan = (plan: any, source: 'edit' | 'reuse') => {
+    setEditUploadedPlan({ plan, source });
+  };
+
   const handleEditPlan = (plan: any) => {
     if (!plan.is_ai_generated || !plan.ai_plan_data) {
       toast.error('Only AI-generated plans can be edited');
+      return;
+    }
+    if (plan.ai_plan_data.planFormat === 'modified') {
+      openModifiedEditDialog(plan, 'edit');
       return;
     }
     setEditPlanData({
@@ -146,6 +176,10 @@ const SavedDietPlans = () => {
   const handleReusePlan = (plan: any) => {
     if (!plan.is_ai_generated || !plan.ai_plan_data) {
       toast.error('Only AI-generated plans can be reused');
+      return;
+    }
+    if (plan.ai_plan_data.planFormat === 'modified') {
+      openModifiedEditDialog(plan, 'reuse');
       return;
     }
     setEditPlanData({
@@ -303,7 +337,7 @@ const SavedDietPlans = () => {
                     <Button variant="outline" size="sm" onClick={() => setSelectedPlan(plan)}>
                       <Eye className="h-4 w-4 mr-1" /> View
                     </Button>
-                  {plan.is_ai_generated && plan.ai_plan_data && plan.ai_plan_data.planFormat !== 'modified' && (
+                  {plan.is_ai_generated && plan.ai_plan_data && (
                     <>
                       <Button
                         variant="outline"
@@ -319,6 +353,28 @@ const SavedDietPlans = () => {
                         size="sm"
                         onClick={() => handleReusePlan(plan)}
                         title="Edit and reuse this plan"
+                      >
+                        <Copy className="h-4 w-4 mr-1" />
+                        Edit & Reuse
+                      </Button>
+                    </>
+                  )}
+                  {!plan.is_ai_generated && (plan.client_diet_plan_files?.length ?? 0) > 0 && (
+                    <>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleEditUploadedPlan(plan, 'edit')}
+                        title="Edit this uploaded PDF plan in place"
+                      >
+                        <Edit className="h-4 w-4 mr-1" />
+                        Edit
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleEditUploadedPlan(plan, 'reuse')}
+                        title="Edit and reuse this uploaded PDF plan"
                       >
                         <Copy className="h-4 w-4 mr-1" />
                         Edit & Reuse
@@ -406,6 +462,29 @@ const SavedDietPlans = () => {
           )}
         </DialogContent>
       </Dialog>
+
+      {/* Edit / Edit & Reuse dialog for Modified-format plans */}
+      {editModifiedPlan && (
+        <EditModifiedDietPlanDialog
+          data={editModifiedPlan}
+          onClose={() => {
+            setEditModifiedPlan(null);
+            refetch();
+          }}
+        />
+      )}
+
+      {/* Edit / Edit & Reuse dialog for raw-PDF-import plans */}
+      {editUploadedPlan && (
+        <EditUploadedDietPlanDialog
+          plan={editUploadedPlan.plan}
+          source={editUploadedPlan.source}
+          onClose={() => {
+            setEditUploadedPlan(null);
+            refetch();
+          }}
+        />
+      )}
     </div>
   );
 };

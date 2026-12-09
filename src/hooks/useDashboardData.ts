@@ -305,7 +305,12 @@ export const getClientPlanStatus = (
   client: any,
   today: Date
 ): { daysRemaining: number; color: 'green' | 'yellow' | 'red' | 'black' } | null => {
-  const dietPlans = client.diet_plans || [];
+  // Drafts aren't in effect yet — a client with only a draft on file counts
+  // as having no plan, and a draft saved ahead of time (e.g. next week's
+  // chart, prepped before the current one expires) must never be picked
+  // over the plan that's actually running right now, since its start date
+  // is later and would otherwise win the "most recent" comparison below.
+  const dietPlans = (client.diet_plans || []).filter((p: any) => p.status !== 'draft');
   if (dietPlans.length === 0) return null;
 
   const currentPlan = dietPlans
@@ -386,10 +391,8 @@ export const useAtRiskClients = () => {
       today.setHours(0, 0, 0, 0);
       const todayStr = today.toISOString().split('T')[0];
 
-      // In practice, the day a client's appointment falls is also the day
-      // their current diet plan runs out and a new one gets handed over —
-      // so a same-day meeting is its own signal, independent of whatever
-      // end_date happens to be on file (which may be stale or missing).
+      // Still needed for the inactive-client safety net below (appointments
+      // reference clients that may not be in the active-clients query above).
       const { data: todaysAppointments, error: apptError } = await supabase
         .from('appointments')
         .select('client_id, clients ( id, name, phone )')
@@ -397,8 +400,14 @@ export const useAtRiskClients = () => {
 
       if (apptError) throw apptError;
 
-      const meetingTodayIds = new Set((todaysAppointments || []).map((a: any) => a.client_id));
-
+      // Simple rule, in order: (1) no plan on file at all, or the most
+      // recent plan already expired with nothing new saved since — both
+      // read the same way to staff, there's no current plan right now; (2)
+      // the current plan's last day is today. A meeting today on its own is
+      // deliberately NOT a reason here — if the client already has a plan
+      // that still has at least one day left (daysRemaining > 0), the
+      // appointment must be for something else and shouldn't clutter this
+      // list, even though it's visible in Today's Appointments already.
       const atRiskClients = (clients || []).map((client: any) => {
         // Manually dismissed — staff already handled this, hide it
         // regardless of what the automatic rule says.
@@ -406,40 +415,36 @@ export const useAtRiskClients = () => {
 
         const status = getClientPlanStatus(client, today);
 
-        // Diet plan expiring in 0-2 days (0 = due today, now also covers
-        // anything already overdue rather than those dropping off the list).
-        if (status && (status.color === 'yellow' || status.color === 'red')) {
-          let display: string;
-          if (status.daysRemaining === 2) display = '2 days left';
-          else if (status.daysRemaining === 1) display = '1 day left';
-          else if (status.daysRemaining === 0) display = 'Due today';
-          else display = `Overdue by ${Math.abs(status.daysRemaining)}d`;
+        if (!status) {
+          return {
+            id: client.id,
+            name: client.name,
+            phone: client.phone,
+            daysRemaining: null,
+            color: 'grey' as const,
+            display: 'No plan on file',
+            reason: 'no_plan' as const,
+            isManual: false,
+          };
+        }
 
+        if (status.daysRemaining <= 0) {
+          const isDueToday = status.daysRemaining === 0;
+          const display = isDueToday ? 'Due today' : `Overdue by ${Math.abs(status.daysRemaining)}d`;
           return {
             id: client.id,
             name: client.name,
             phone: client.phone,
             daysRemaining: status.daysRemaining,
-            color: status.color,
+            color: 'red' as const,
             display,
+            reason: (isDueToday ? 'due_today' : 'overdue') as const,
             isManual: false,
           };
         }
 
-        // New: include anyone with a meeting today who wasn't already
-        // caught above, regardless of what their on-file plan says.
-        if (meetingTodayIds.has(client.id)) {
-          return {
-            id: client.id,
-            name: client.name,
-            phone: client.phone,
-            daysRemaining: status?.daysRemaining ?? null,
-            color: 'grey' as const,
-            display: 'Meeting today',
-            isManual: false,
-          };
-        }
-
+        // Plan still has at least one full day left — excluded even if
+        // there's a meeting today (the chart is already handled).
         return null;
       }).filter(Boolean) as any[];
 
@@ -459,6 +464,7 @@ export const useAtRiskClients = () => {
           daysRemaining: null,
           color: 'grey',
           display: 'Meeting today',
+          reason: 'meeting_today',
           isManual: false,
         });
       }
@@ -478,6 +484,7 @@ export const useAtRiskClients = () => {
           daysRemaining: null,
           color: 'grey',
           display: o.note?.trim() || 'Manually added',
+          reason: 'manual',
           isManual: true,
           overrideId: o.id,
         });

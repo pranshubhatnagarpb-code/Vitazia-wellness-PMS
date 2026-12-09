@@ -197,6 +197,45 @@ export const useReplaceDietPlanFile = () => {
   });
 };
 
+// Duplicates an attached PDF onto a brand-new diet_plans row (a real storage
+// copy, not a shared file_path) — used by "Edit & Reuse" on raw-PDF-import
+// plans, so later replacing/deleting one plan's file can never affect the
+// other's.
+export const useCopyDietPlanFileToPlan = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ existing, newDietPlanId }: { existing: DietPlanFile; newDietPlanId: string }) => {
+      const safeName = existing.file_name.replace(/[^\w.\-]+/g, '_');
+      const newPath = `${existing.client_id}/${Date.now()}_${safeName}`;
+      const { error: copyErr } = await supabase.storage.from(BUCKET).copy(existing.file_path, newPath);
+      if (copyErr) throw copyErr;
+
+      const { data, error } = await supabase
+        .from('client_diet_plan_files')
+        .insert({
+          client_id: existing.client_id,
+          diet_plan_id: newDietPlanId,
+          file_name: existing.file_name,
+          file_path: newPath,
+          mime_type: existing.mime_type,
+          file_size: existing.file_size,
+        })
+        .select()
+        .single();
+      if (error) {
+        await supabase.storage.from(BUCKET).remove([newPath]);
+        throw error;
+      }
+      return data as DietPlanFile;
+    },
+    onSuccess: (row) => {
+      qc.invalidateQueries({ queryKey: ['client_diet_plan_files', row.client_id] });
+      if (row.diet_plan_id) qc.invalidateQueries({ queryKey: ['client_diet_plan_files', 'plan', row.diet_plan_id] });
+    },
+    onError: (e: any) => toast.error('Failed to copy PDF to new plan', { description: e.message }),
+  });
+};
+
 export const getDietPlanFileSignedUrl = async (filePath: string, expiresInSeconds = 3600) => {
   const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(filePath, expiresInSeconds);
   if (error) throw error;

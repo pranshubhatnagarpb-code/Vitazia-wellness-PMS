@@ -15,12 +15,12 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Checkbox } from '@/components/ui/checkbox';
 import { FileUp, Loader2, FileText } from 'lucide-react';
-import { Textarea } from '@/components/ui/textarea';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { useActiveClients } from '@/hooks/useClients';
 import { useUploadDietPlanFile } from '@/hooks/useDietPlanFiles';
-import { parseModifiedDietPlanText, type ModifiedMealSlot } from '@/lib/dietPlanPdf';
+import { useCreateModifiedDietPlan } from '@/hooks/useDietPlans';
+import { ModifiedDietPlanEditor, EMPTY_MODIFIED_PLAN_VALUE, type ModifiedPlanValue } from './ModifiedDietPlanEditor';
 
 // ---------------------------------------------------------------------------
 // Parsing — same "column A = day label, every other header = meal period"
@@ -115,6 +115,7 @@ interface Props {
 export const ImportDietPlanDialog = ({ trigger }: Props) => {
   const { data: clients = [] } = useActiveClients();
   const uploadPdf = useUploadDietPlanFile();
+  const createModifiedPlan = useCreateModifiedDietPlan();
   const queryClient = useQueryClient();
 
   const [open, setOpen] = useState(false);
@@ -131,12 +132,7 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
   const [publishPdf, setPublishPdf] = useState(true);
   const [pdfImporting, setPdfImporting] = useState(false);
 
-  const [modifiedRawText, setModifiedRawText] = useState('');
-  const [modifiedTitle, setModifiedTitle] = useState('');
-  const [modifiedSlots, setModifiedSlots] = useState<ModifiedMealSlot[]>([]);
-  const [modifiedPointsText, setModifiedPointsText] = useState('');
-  const [modifiedParsed, setModifiedParsed] = useState(false);
-  const [importingModified, setImportingModified] = useState(false);
+  const [modifiedValue, setModifiedValue] = useState<ModifiedPlanValue>(EMPTY_MODIFIED_PLAN_VALUE);
 
   const reset = () => {
     setClientId('');
@@ -148,11 +144,7 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
     setParseError('');
     setPdfFile(null);
     setPublishPdf(true);
-    setModifiedRawText('');
-    setModifiedTitle('');
-    setModifiedSlots([]);
-    setModifiedPointsText('');
-    setModifiedParsed(false);
+    setModifiedValue(EMPTY_MODIFIED_PLAN_VALUE);
   };
 
   const handleOpenChange = (o: boolean) => {
@@ -282,83 +274,30 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
     }
   };
 
-  const handleParseModified = () => {
-    const result = parseModifiedDietPlanText(modifiedRawText);
-    if (result.mealSlots.length === 0) {
-      toast.error('Could not find any meal time-slots (e.g. "Breakfast (8:00-8:30)") in this text.');
-      return;
-    }
-    setModifiedTitle(result.title);
-    setModifiedSlots(result.mealSlots);
-    setModifiedPointsText(result.points.join('\n'));
-    setModifiedParsed(true);
-  };
-
-  const updateModifiedSlot = (index: number, patch: Partial<ModifiedMealSlot>) => {
-    setModifiedSlots((prev) => prev.map((s, i) => (i === index ? { ...s, ...patch } : s)));
-  };
-
-  const removeModifiedSlot = (index: number) => {
-    setModifiedSlots((prev) => prev.filter((_, i) => i !== index));
-  };
-
   const handleImportModified = async () => {
     if (!clientId) {
       toast.error('Select a client first');
       return;
     }
-    if (modifiedSlots.length === 0) {
-      toast.error('No parsed meal time-slots to import');
+    if (modifiedValue.mealSlots.length === 0) {
+      toast.error('No meal time-slots to import');
       return;
     }
 
-    setImportingModified(true);
+    const client = clients.find((c) => c.id === clientId);
     try {
-      const client = clients.find((c) => c.id === clientId);
-
-      let resolvedWeekNumber = parseInt(weekNumber, 10);
-      if (!Number.isFinite(resolvedWeekNumber) || resolvedWeekNumber <= 0) {
-        const { count } = await supabase
-          .from('diet_plans')
-          .select('*', { count: 'exact', head: true })
-          .eq('client_id', clientId);
-        resolvedWeekNumber = (count || 0) + 1;
-      }
-
-      const planName = `Diet Chart ${resolvedWeekNumber}`;
-      const points = modifiedPointsText.split('\n').map((p) => p.trim()).filter(Boolean);
-
-      const aiPlanData = {
-        planFormat: 'modified',
-        planName,
-        modifiedTitle: modifiedTitle || 'MODIFIED DIET PLAN',
-        modifiedMealSlots: modifiedSlots,
-        modifiedPoints: points,
-        startDate,
-        editableStartDate: startDate,
-        editableWeekNumber: String(resolvedWeekNumber),
-      };
-
-      const { error } = await supabase.from('diet_plans').insert({
+      await createModifiedPlan.mutateAsync({
         client_id: clientId,
-        plan_name: planName,
-        week_number: resolvedWeekNumber,
-        status: 'approved',
-        is_ai_generated: true,
-        ai_plan_data: aiPlanData as any,
         start_date: startDate,
+        week_number: weekNumber ? parseInt(weekNumber, 10) : undefined,
+        title: modifiedValue.title,
+        mealSlots: modifiedValue.mealSlots,
+        points: modifiedValue.points,
       });
-      if (error) throw error;
-
-      queryClient.invalidateQueries({ queryKey: ['diet_plans'] });
-      queryClient.invalidateQueries({ queryKey: ['clients-with-diet-data'] });
-
       toast.success(`Imported modified diet plan for ${client?.name || 'client'}`);
       handleOpenChange(false);
-    } catch (e: any) {
-      toast.error('Failed to import modified diet plan', { description: e.message });
-    } finally {
-      setImportingModified(false);
+    } catch {
+      // useCreateModifiedDietPlan already toasts the error
     }
   };
 
@@ -591,78 +530,12 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
               </div>
             </div>
 
-            {!modifiedParsed ? (
-              <>
-                <div className="space-y-2">
-                  <Label>Paste chart text</Label>
-                  <Textarea
-                    value={modifiedRawText}
-                    onChange={(e) => setModifiedRawText(e.target.value)}
-                    className="min-h-[220px] font-mono text-xs"
-                    placeholder={'MODIFIED DIET PLAN\n\nEarly morning (6:00-6:30)\n\nLuke warm water...\n\nBreak fast (8:00-8:30)\n\n...\n\nPoints to remember :\n1. - this diet is to be followed only for a week.'}
-                  />
-                </div>
-                <Button type="button" variant="outline" onClick={handleParseModified} disabled={!modifiedRawText.trim()}>
-                  Parse Text
-                </Button>
-              </>
-            ) : (
-              <>
-                <div className="space-y-2">
-                  <Label>Plan Title</Label>
-                  <Input value={modifiedTitle} onChange={(e) => setModifiedTitle(e.target.value)} />
-                </div>
-
-                <ScrollArea className="h-72 rounded-md border p-3">
-                  <div className="space-y-4">
-                    {modifiedSlots.map((slot, i) => (
-                      <div key={i} className="space-y-1 border-b pb-3 last:border-b-0">
-                        <div className="flex gap-2">
-                          <Input
-                            value={slot.label}
-                            onChange={(e) => updateModifiedSlot(i, { label: e.target.value })}
-                            className="flex-1"
-                            placeholder="Meal label"
-                          />
-                          <Input
-                            value={slot.time}
-                            onChange={(e) => updateModifiedSlot(i, { time: e.target.value })}
-                            className="w-40"
-                            placeholder="Time range"
-                          />
-                          <Button type="button" variant="ghost" size="sm" onClick={() => removeModifiedSlot(i)}>
-                            Remove
-                          </Button>
-                        </div>
-                        <Textarea
-                          value={slot.description}
-                          onChange={(e) => updateModifiedSlot(i, { description: e.target.value })}
-                          className="min-h-[60px] text-sm"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </ScrollArea>
-
-                <div className="space-y-2">
-                  <Label>Points to remember (one per line)</Label>
-                  <Textarea
-                    value={modifiedPointsText}
-                    onChange={(e) => setModifiedPointsText(e.target.value)}
-                    className="min-h-[120px] text-sm"
-                  />
-                </div>
-
-                <Button type="button" variant="ghost" size="sm" onClick={() => setModifiedParsed(false)}>
-                  ← Re-parse from text
-                </Button>
-              </>
-            )}
+            <ModifiedDietPlanEditor value={modifiedValue} onChange={setModifiedValue} />
 
             <DialogFooter>
-              <Button variant="ghost" onClick={() => handleOpenChange(false)} disabled={importingModified}>Cancel</Button>
-              <Button onClick={handleImportModified} disabled={importingModified || !modifiedParsed || modifiedSlots.length === 0 || !clientId}>
-                {importingModified ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Importing...</> : 'Import Modified Plan'}
+              <Button variant="ghost" onClick={() => handleOpenChange(false)} disabled={createModifiedPlan.isPending}>Cancel</Button>
+              <Button onClick={handleImportModified} disabled={createModifiedPlan.isPending || modifiedValue.mealSlots.length === 0 || !clientId}>
+                {createModifiedPlan.isPending ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Importing...</> : 'Import Modified Plan'}
               </Button>
             </DialogFooter>
           </TabsContent>

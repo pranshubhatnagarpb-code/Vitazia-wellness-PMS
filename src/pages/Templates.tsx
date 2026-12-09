@@ -8,6 +8,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Home, ChevronRight, Plus, FileText, Calendar, Pencil, Trash2, Copy, Eye, RefreshCw, Check, X, Upload } from 'lucide-react';
 import {
   useDietChartTemplates,
@@ -20,6 +21,8 @@ import {
 } from '@/hooks/useDietChartTemplates';
 import { ImportTemplatesDialog } from '@/components/templates/ImportTemplatesDialog';
 import { ImportWordTemplateDialog } from '@/components/templates/ImportWordTemplateDialog';
+import { ModifiedDietPlanEditor, EMPTY_MODIFIED_PLAN_VALUE, type ModifiedPlanValue } from '@/components/diet/ModifiedDietPlanEditor';
+import { parseModifiedDietPlanText, serializeModifiedPlanText } from '@/lib/dietPlanPdf';
 
 // Tabular layout interfaces
 interface TemplateMealTimeRow {
@@ -86,16 +89,20 @@ const Templates = () => {
   const [category, setCategory] = useState('General Wellness');
   const [instructions, setInstructions] = useState('');
   const [days, setDays] = useState<TemplateDay[]>([{ ...DEFAULT_DAY, meals: DEFAULT_DAY.meals.map(m => ({ ...m })) }]);
+  const [templateFormat, setTemplateFormat] = useState<'tabular' | 'modified'>('tabular');
+  const [modifiedTemplateValue, setModifiedTemplateValue] = useState<ModifiedPlanValue>(EMPTY_MODIFIED_PLAN_VALUE);
 
   // Auto-save draft to localStorage whenever form changes (new templates only)
   useEffect(() => {
     if (!isEditorOpen || editingTemplate) return;
-    const hasMeaningfulData = name.trim() || description.trim() || days.some(d => d.meals.some(m => m.meal.trim()));
+    const hasMeaningfulData = name.trim() || description.trim()
+      || days.some(d => d.meals.some(m => m.meal.trim()))
+      || modifiedTemplateValue.mealSlots.length > 0 || modifiedTemplateValue.points.length > 0;
     if (hasMeaningfulData) {
-      localStorage.setItem(DRAFT_KEY, JSON.stringify({ name, description, category, instructions, days }));
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ name, description, category, instructions, days, templateFormat, modifiedTemplateValue }));
       setHasUnsavedChanges(true);
     }
-  }, [name, description, category, instructions, days, isEditorOpen, editingTemplate]);
+  }, [name, description, category, instructions, days, templateFormat, modifiedTemplateValue, isEditorOpen, editingTemplate]);
 
   const resetForm = () => {
     setName('');
@@ -103,6 +110,8 @@ const Templates = () => {
     setCategory('General Wellness');
     setInstructions('');
     setDays([{ ...DEFAULT_DAY, meals: DEFAULT_DAY.meals.map(m => ({ ...m })) }]);
+    setTemplateFormat('tabular');
+    setModifiedTemplateValue(EMPTY_MODIFIED_PLAN_VALUE);
     setEditingTemplate(null);
     setHasUnsavedChanges(false);
   };
@@ -112,7 +121,9 @@ const Templates = () => {
     if (saved) {
       try {
         const draft = JSON.parse(saved);
-        const hasMeaningfulData = draft.name?.trim() || draft.description?.trim() || draft.days?.some((d: any) => d.meals?.some((m: any) => m.meal?.trim()));
+        const hasMeaningfulData = draft.name?.trim() || draft.description?.trim()
+          || draft.days?.some((d: any) => d.meals?.some((m: any) => m.meal?.trim()))
+          || draft.modifiedTemplateValue?.mealSlots?.length > 0 || draft.modifiedTemplateValue?.points?.length > 0;
         if (hasMeaningfulData) {
           initialDataRef.current = draft;
           setShowDraftDialog(true);
@@ -132,6 +143,8 @@ const Templates = () => {
       setCategory(draft.category || 'General Wellness');
       setInstructions(draft.instructions || '');
       setDays(draft.days || [{ ...DEFAULT_DAY, meals: DEFAULT_DAY.meals.map(m => ({ ...m })) }]);
+      setTemplateFormat(draft.templateFormat || 'tabular');
+      setModifiedTemplateValue(draft.modifiedTemplateValue || EMPTY_MODIFIED_PLAN_VALUE);
     }
     setShowDraftDialog(false);
     setIsEditorOpen(true);
@@ -152,6 +165,14 @@ const Templates = () => {
     setCategory(t.category);
     setInstructions(t.instructions || '');
     setDays(t.template_data.length > 0 ? t.template_data : [{ ...DEFAULT_DAY, meals: DEFAULT_DAY.meals.map(m => ({ ...m })) }]);
+    if (t.template_data.length === 0) {
+      setTemplateFormat('modified');
+      const parsed = parseModifiedDietPlanText(t.instructions || '');
+      setModifiedTemplateValue({ title: parsed.title, mealSlots: parsed.mealSlots, points: parsed.points });
+    } else {
+      setTemplateFormat('tabular');
+      setModifiedTemplateValue(EMPTY_MODIFIED_PLAN_VALUE);
+    }
     setIsEditorOpen(true);
   };
 
@@ -166,7 +187,17 @@ const Templates = () => {
     setDescription(t.description || '');
     setCategory(t.category);
     setInstructions(t.instructions || '');
-    setDays(JSON.parse(JSON.stringify(t.template_data)));
+    setDays(t.template_data.length > 0
+      ? JSON.parse(JSON.stringify(t.template_data))
+      : [{ ...DEFAULT_DAY, meals: DEFAULT_DAY.meals.map(m => ({ ...m })) }]);
+    if (t.template_data.length === 0) {
+      setTemplateFormat('modified');
+      const parsed = parseModifiedDietPlanText(t.instructions || '');
+      setModifiedTemplateValue({ title: parsed.title, mealSlots: parsed.mealSlots, points: parsed.points });
+    } else {
+      setTemplateFormat('tabular');
+      setModifiedTemplateValue(EMPTY_MODIFIED_PLAN_VALUE);
+    }
     setIsEditorOpen(true);
   };
 
@@ -301,7 +332,9 @@ const Templates = () => {
 
   const handleSave = async () => {
     if (!name.trim()) return;
-    const payload = { name, description, category, template_data: days, instructions };
+    const payload = templateFormat === 'modified'
+      ? { name, description, category, template_data: [], instructions: serializeModifiedPlanText(modifiedTemplateValue) }
+      : { name, description, category, template_data: days, instructions };
     if (editingTemplate) {
       await updateTemplate.mutateAsync({ id: editingTemplate.id, ...payload });
     } else {
@@ -675,6 +708,18 @@ const Templates = () => {
               </div>
             </div>
 
+            {/* Template Type */}
+            <Tabs value={templateFormat} onValueChange={(v) => setTemplateFormat(v as 'tabular' | 'modified')}>
+              <TabsList>
+                <TabsTrigger value="tabular">Tabular</TabsTrigger>
+                <TabsTrigger value="modified">Modified</TabsTrigger>
+              </TabsList>
+            </Tabs>
+
+            {templateFormat === 'modified' ? (
+              <ModifiedDietPlanEditor value={modifiedTemplateValue} onChange={setModifiedTemplateValue} />
+            ) : (
+              <>
             <div className="space-y-2">
               <Label>General Instructions</Label>
               <Textarea value={instructions} onChange={e => setInstructions(e.target.value)} placeholder="e.g., Drink 8 glasses of water daily, avoid fried food..." rows={2} />
@@ -887,6 +932,8 @@ const Templates = () => {
                 </Button>
               </div>
             </div>
+              </>
+            )}
           </div>
 
             </div>
