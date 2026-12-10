@@ -19,14 +19,37 @@ serve(async (req) => {
 
   try {
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-    // Prefer the new sb_secret_ key (SERVICE_SECRET_KEY) — see intake-to-client
-    // for why the legacy SUPABASE_SERVICE_ROLE_KEY JWT no longer bypasses RLS.
-    const SERVICE_ROLE = Deno.env.get("SERVICE_SECRET_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
-
-    // Verify caller is an authenticated staff user (not a portal client)
+    // Resolve the secret (service-role-equivalent) key, preferring
+    // Supabase's own auto-injected SUPABASE_SECRET_KEYS (a JSON object,
+    // e.g. {"default": "sb_secret_..."}) over the hand-set SERVICE_SECRET_KEY
+    // custom secret, which is one manual copy-paste away from being stale
+    // or mistyped. Falls back to the legacy SUPABASE_SERVICE_ROLE_KEY JWT
+    // last — see intake-to-client for why that legacy key no longer
+    // bypasses RLS on this project (legacy API keys were disabled).
+    const resolveServiceRoleKey = (): string => {
+      const keysJson = Deno.env.get("SUPABASE_SECRET_KEYS");
+      if (keysJson) {
+        try {
+          const parsed = JSON.parse(keysJson);
+          if (parsed?.default) return parsed.default as string;
+        } catch {
+          // malformed — fall through to the other sources below
+        }
+      }
+      return Deno.env.get("SERVICE_SECRET_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    };
+    const SERVICE_ROLE = resolveServiceRoleKey();
+    // Verify caller is an authenticated staff user (not a portal client).
+    // Deliberately keyed with SERVICE_ROLE (not the auto-injected
+    // SUPABASE_ANON_KEY) — same legacy-key problem as above means that
+    // anon key is stale too, and would make this check fail with
+    // "Unauthorized" for every caller regardless of how valid their own
+    // session is. The apikey header only identifies the project to the
+    // auth server; it doesn't affect whose Authorization token gets
+    // validated, so using the already-preferred service-role value here
+    // is safe.
     const authHeader = req.headers.get("Authorization") ?? "";
-    const userClient = createClient(SUPABASE_URL, ANON_KEY, {
+    const userClient = createClient(SUPABASE_URL, SERVICE_ROLE, {
       global: { headers: { Authorization: authHeader } },
     });
     const { data: userData, error: userErr } = await userClient.auth.getUser();
