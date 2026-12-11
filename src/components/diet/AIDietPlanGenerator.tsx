@@ -324,6 +324,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
   const [showTemplateDialog, setShowTemplateDialog] = useState(false);
   const [editingMealTime, setEditingMealTime] = useState<number | null>(null);
   const [mealTimeEditValue, setMealTimeEditValue] = useState('');
+  const [mealPeriodEditValue, setMealPeriodEditValue] = useState('');
   const [templateName, setTemplateName] = useState('');
   const [templateCategory, setTemplateCategory] = useState('General Wellness');
   const [templateDescription, setTemplateDescription] = useState('');
@@ -1484,7 +1485,8 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
   const startEditMealTime = (mealTimeIdx: number) => {
     const meal = generatedPlan?.dayGroups[0]?.meals[mealTimeIdx];
     if (meal) {
-      setMealTimeEditValue(meal.time && meal.time !== meal.period ? `${meal.period} (${meal.time})` : meal.period);
+      setMealPeriodEditValue(meal.period || '');
+      setMealTimeEditValue(meal.time || '');
       setEditingMealTime(mealTimeIdx);
     }
   };
@@ -1492,35 +1494,29 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
   const saveMealTime = () => {
     if (!generatedPlan || editingMealTime === null) return;
 
-    // Parse the input value to extract period and time
-    const match = mealTimeEditValue.match(/^(.+?)\s*\((.+?)\)$/);
-    if (match) {
-      const [, period, time] = match;
+    pushHistory();
+    // Update all day groups with the new period and time
+    const updatedPlan = { ...generatedPlan };
+    updatedPlan.dayGroups = updatedPlan.dayGroups.map(dayGroup => ({
+      ...dayGroup,
+      meals: dayGroup.meals.map((meal, idx) =>
+        idx === editingMealTime
+          ? { ...meal, period: mealPeriodEditValue, time: mealTimeEditValue }
+          : meal
+      )
+    }));
 
-      pushHistory();
-      // Update all day groups with the new period and time
-      const updatedPlan = { ...generatedPlan };
-      updatedPlan.dayGroups = updatedPlan.dayGroups.map(dayGroup => ({
-        ...dayGroup,
-        meals: dayGroup.meals.map((meal, idx) => 
-          idx === editingMealTime 
-            ? { ...meal, period, time }
-            : meal
-        )
-      }));
-
-      setGeneratedPlan(updatedPlan);
-      setEditingMealTime(null);
-      setMealTimeEditValue('');
-      toast.success('Meal time updated successfully!');
-    } else {
-      toast.error('Invalid format. Use: "Period (Time)"');
-    }
+    setGeneratedPlan(updatedPlan);
+    setEditingMealTime(null);
+    setMealTimeEditValue('');
+    setMealPeriodEditValue('');
+    toast.success('Meal time updated successfully!');
   };
 
   const cancelEditMealTime = () => {
     setEditingMealTime(null);
     setMealTimeEditValue('');
+    setMealPeriodEditValue('');
   };
 
   // Reset edit mode
@@ -3256,30 +3252,35 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                         <tr className={mealTimeIdx % 2 === 0 ? 'bg-card' : 'bg-muted/30'}>
                           <td className="p-2 font-medium text-foreground text-xs sticky left-0 bg-card">
                             {editingMealTime === mealTimeIdx ? (
-                              <div className="flex items-center gap-1">
-                                <Input 
-                                  value={mealTimeEditValue} 
-                                  onChange={e => setMealTimeEditValue(e.target.value)} 
-                                  className="text-xs h-7 px-2 py-1 min-w-[120px]" 
-                                  placeholder="Period (Time)"
+                              <div className="flex flex-col gap-1">
+                                <Input
+                                  value={mealPeriodEditValue}
+                                  onChange={e => setMealPeriodEditValue(e.target.value)}
+                                  className="text-xs h-7 px-2 py-1 min-w-[90px]"
+                                  placeholder="Meal name"
                                   autoFocus
                                 />
-                                <Button size="icon" variant="ghost" className="h-6 w-6" onClick={saveMealTime}>
-                                  <Check className="h-3 w-3 text-green-600" />
-                                </Button>
-                                <Button size="icon" variant="ghost" className="h-6 w-6" onClick={cancelEditMealTime}>
-                                  <X className="h-3 w-3" />
-                                </Button>
+                                <div className="flex items-center gap-1">
+                                  <Input
+                                    value={mealTimeEditValue}
+                                    onChange={e => setMealTimeEditValue(e.target.value)}
+                                    className="text-xs h-7 px-2 py-1 min-w-[80px]"
+                                    placeholder="Time"
+                                  />
+                                  <Button size="icon" variant="ghost" className="h-6 w-6" onClick={saveMealTime}>
+                                    <Check className="h-3 w-3 text-green-600" />
+                                  </Button>
+                                  <Button size="icon" variant="ghost" className="h-6 w-6" onClick={cancelEditMealTime}>
+                                    <X className="h-3 w-3" />
+                                  </Button>
+                                </div>
                               </div>
                             ) : (
-                              <div 
-                                className="cursor-pointer hover:text-primary hover:bg-muted/30 px-1 py-0.5 rounded transition-colors flex items-center gap-1 group" 
+                              <div
+                                className="cursor-pointer hover:text-primary hover:bg-muted/30 px-1 py-0.5 rounded transition-colors flex items-center gap-1 group"
                                 onClick={() => startEditMealTime(mealTimeIdx)}
                               >
-                                {(() => {
-                                  const meal = generatedPlan.dayGroups[0]?.meals[mealTimeIdx];
-                                  return meal ? (meal.time && meal.time !== meal.period ? `${meal.period} (${meal.time})` : meal.period) : '';
-                                })()}
+                                {formatMealPeriodTime(generatedPlan.dayGroups[0]?.meals[mealTimeIdx]?.period, generatedPlan.dayGroups[0]?.meals[mealTimeIdx]?.time)}
                                 <Pencil className="h-2.5 w-2.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
                               </div>
                             )}
