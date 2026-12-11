@@ -22,6 +22,18 @@ import { Client } from '@/hooks/useClients';
 import { cn } from '@/lib/utils';
 import { useDietChartTemplates, useCreateTemplate, type DietChartTemplate, type TemplateDay, type TemplateMeal } from '@/hooks/useDietChartTemplates';
 import { format, addDays, startOfWeek } from 'date-fns';
+import { EditModifiedDietPlanDialog, type ModifiedEditPlanData } from './EditModifiedDietPlanDialog';
+
+// Formats a meal column's period + time for display, without repeating the
+// same value twice — a meal missing a real `period` (e.g. a plan built from
+// a template saved before templates captured period separately from time)
+// ends up with period and time holding an identical string; showing both
+// would render as "06:00 AM - 06:00 AM" instead of just "06:00 AM".
+const formatMealPeriodTime = (period: string, time: string): string => {
+  if (!time || time === period) return period || time;
+  if (!period) return time;
+  return `${period} - ${time}`;
+};
 
 interface MealItem {
   period: string;
@@ -272,6 +284,11 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
   const [availablePlans, setAvailablePlans] = useState<any[]>([]);
   const [selectedReusePlan, setSelectedReusePlan] = useState<any>(null);
   const [loadingPlans, setLoadingPlans] = useState(false);
+  // Modified-format plans have no dayGroups, so reusing one can't go through
+  // this component's tabular editing flow below — it's routed into the same
+  // EditModifiedDietPlanDialog used for Edit & Reuse from Saved Diet Plans,
+  // targeted at the currently selected client instead of the source plan's.
+  const [reuseModifiedPlanData, setReuseModifiedPlanData] = useState<ModifiedEditPlanData | null>(null);
   const [supplements, setSupplements] = useState('');
   const [showTemplateOptions, setShowTemplateOptions] = useState(false);
   const [templateSearch, setTemplateSearch] = useState('');
@@ -803,8 +820,12 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
     const dayGroups = template.template_data.map((templateDay, index) => {
       // Convert template meals to diet plan meals
       const meals: MealItem[] = templateDay.meals.map((templateMeal: TemplateMeal) => ({
-        period: templateMeal.time || '',
-        time: templateMeal.time || '',
+        // Templates saved before `period` existed have only `time` — fall
+        // back to showing that once (period = time, time cleared) rather
+        // than duplicating it into both fields, which rendered as
+        // "06:00 AM - 06:00 AM" wherever period/time get concatenated.
+        period: templateMeal.period || templateMeal.time || '',
+        time: templateMeal.period ? (templateMeal.time || '') : '',
         foodPlan: templateMeal.meal || '',
         alternative: templateMeal.alternatives || '',
         notes: templateMeal.notes || '',
@@ -851,6 +872,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
     const templateData: TemplateDay[] = plan.dayGroups.map((dayGroup) => ({
       day: dayGroup.label,
       meals: dayGroup.meals.map((meal) => ({
+        period: meal.period,
         time: meal.time,
         meal: meal.foodPlan,
         alternatives: meal.alternative,
@@ -1188,11 +1210,21 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
 
     setLoadingPlans(true);
     try {
+      // 'approved' only covers a plan in the brief window after approval
+      // and before publishing — usePublishDietPlan flips status to 'active'
+      // on publish, which is the normal end state for any real, finished
+      // plan. Filtering on 'approved' alone meant this list came back empty
+      // for virtually every client once their plans were actually published.
+      // loadPlanForReuse() below only knows how to work with the structured
+      // ai_plan_data shape, so exclude raw-file-import/manual-grid plans
+      // (is_ai_generated: false, no ai_plan_data) — picking one of those
+      // here would crash on planData.planName being undefined.
       const { data, error } = await supabase
         .from('diet_plans')
         .select('*')
         .eq('client_id', sourceClientId)
-        .eq('status', 'approved')
+        .in('status', ['approved', 'active'])
+        .not('ai_plan_data', 'is', null)
         .order('created_at', { ascending: false });
 
       if (error) throw error;
@@ -1215,15 +1247,37 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
 
   // Load selected diet plan for reuse
   const loadPlanForReuse = (plan: any) => {
-    setSelectedReusePlan(plan);
     const planData = plan.ai_plan_data;
-    
+
+    if (planData?.planFormat === 'modified') {
+      if (!selectedClientId || !selectedClient) {
+        toast.error('Select a client to reuse this plan for first.');
+        return;
+      }
+      setReuseModifiedPlanData({
+        id: plan.id,
+        client_id: selectedClientId,
+        clientName: selectedClient.name,
+        source: 'reuse',
+        title: planData.modifiedTitle || 'MODIFIED DIET PLAN',
+        mealSlots: planData.modifiedMealSlots || [],
+        points: planData.modifiedPoints || [],
+        startDate: planData.startDate || new Date().toISOString().slice(0, 10),
+        weekNumber: undefined,
+      });
+      setShowReuseOptions(false);
+      return;
+    }
+
+    setSelectedReusePlan(plan);
+
     // Update plan name to reflect new client
+    const sourcePlanName = planData.planName || plan.plan_name || 'Diet Plan';
     const updatedPlan = {
       ...planData,
-      planName: planData.planName.replace(/for\s+.+$/, `for ${selectedClient?.name || 'Client'}`),
+      planName: sourcePlanName.replace(/for\s+.+$/, `for ${selectedClient?.name || 'Client'}`),
     };
-    
+
     setGeneratedPlan(updatedPlan);
     setPlanHistory([]);
     setHasGeneratedPlan(true);
@@ -1430,7 +1484,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
   const startEditMealTime = (mealTimeIdx: number) => {
     const meal = generatedPlan?.dayGroups[0]?.meals[mealTimeIdx];
     if (meal) {
-      setMealTimeEditValue(`${meal.period} (${meal.time})`);
+      setMealTimeEditValue(meal.time && meal.time !== meal.period ? `${meal.period} (${meal.time})` : meal.period);
       setEditingMealTime(mealTimeIdx);
     }
   };
@@ -1601,7 +1655,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
   };
 
   const getMealTimeDisplay = (period: string, time: string): string => {
-    return `${period} (${time})`;
+    return time && time !== period ? `${period} (${time})` : period;
   };
 
   // Normalize to space-separated lowercase words (strips quotes and other punctuation)
@@ -2291,7 +2345,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                         }}
                       />
                       <Label htmlFor={`sync-meal-${mi}`} className="font-normal cursor-pointer text-sm">
-                        {meal.period}{meal.time ? ` - ${meal.time}` : ''}
+                        {formatMealPeriodTime(meal.period, meal.time)}
                       </Label>
                     </div>
                   ))}
@@ -3224,7 +3278,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                               >
                                 {(() => {
                                   const meal = generatedPlan.dayGroups[0]?.meals[mealTimeIdx];
-                                  return meal ? `${meal.period} (${meal.time})` : '';
+                                  return meal ? (meal.time && meal.time !== meal.period ? `${meal.period} (${meal.time})` : meal.period) : '';
                                 })()}
                                 <Pencil className="h-2.5 w-2.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
                               </div>
@@ -3812,6 +3866,12 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
             </div>
           </Card>
         </div>
+      )}
+      {reuseModifiedPlanData && (
+        <EditModifiedDietPlanDialog
+          data={reuseModifiedPlanData}
+          onClose={() => setReuseModifiedPlanData(null)}
+        />
       )}
     </Card>
   </>

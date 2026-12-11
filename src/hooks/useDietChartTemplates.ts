@@ -3,6 +3,11 @@ import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 
 export interface TemplateMeal {
+  // Optional because templates saved before this field existed have none —
+  // consumers must treat a missing period as "unknown", not as equal to
+  // `time` (that equivalence is what caused meal-time headers like
+  // "06:00 AM - 06:00 AM" downstream, see convertTemplateToDietPlan).
+  period?: string;
   time: string;
   meal: string;
   alternatives: string;

@@ -1,6 +1,13 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { format } from 'date-fns';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+
+// Today's date as a local calendar-day string (yyyy-MM-dd) — deliberately
+// NOT `new Date().toISOString().split('T')[0]`, which reads the UTC date
+// and is a day behind local time for part of the day in any timezone ahead
+// of UTC (e.g. IST, UTC+5:30, from midnight to 5:29am local).
+const getTodayDateStr = () => format(new Date(), 'yyyy-MM-dd');
 
 export const useDashboardStats = () => {
   return useQuery({
@@ -37,12 +44,17 @@ export const useDashboardStats = () => {
 // predicted — so the shape shown is exactly what happened (or, for pending
 // plans, exactly what's already scheduled to happen from data on file).
 export const useDashboardTrends = () => {
+  // Today's date string lives in the query key — once the calendar day
+  // rolls over, this becomes a brand-new cache entry (refetched immediately
+  // on render) instead of silently continuing to show a stale result from
+  // a long-idle browser tab that never triggered a refetch.
+  const todayKey = getTodayDateStr();
   return useQuery({
-    queryKey: ['dashboard', 'trends'],
+    queryKey: ['dashboard', 'trends', todayKey],
     queryFn: async () => {
       const today = new Date();
       today.setHours(0, 0, 0, 0);
-      const todayStr = today.toISOString().split('T')[0];
+      const todayStr = todayKey;
 
       // index 0 = (today - (days-1)), index (days-1) = today
       const bucketPastDays = (dates: Date[], days: number) => {
@@ -97,7 +109,7 @@ export const useDashboardTrends = () => {
       const { data: appointmentRows, error: appointmentsError } = await supabase
         .from('appointments')
         .select('appointment_date')
-        .gte('appointment_date', sessionsRangeStart.toISOString().split('T')[0])
+        .gte('appointment_date', format(sessionsRangeStart, 'yyyy-MM-dd'))
         .lte('appointment_date', todayStr);
       if (appointmentsError) throw appointmentsError;
       const todaysSessionsTrend = bucketPastDays(
@@ -132,11 +144,12 @@ export const useDashboardTrends = () => {
 };
 
 export const useTodaysAppointments = () => {
+  const todayKey = getTodayDateStr();
   return useQuery({
-    queryKey: ['appointments', 'today'],
+    queryKey: ['appointments', 'today', todayKey],
     queryFn: async () => {
-      const today = new Date().toISOString().split('T')[0];
-      
+      const today = todayKey;
+
       const { data, error } = await supabase
         .from('appointments')
         .select(`
@@ -159,11 +172,12 @@ export const useTodaysAppointments = () => {
 };
 
 export const useTodaysFollowups = () => {
+  const todayKey = getTodayDateStr();
   return useQuery({
-    queryKey: ['followups', 'today'],
+    queryKey: ['followups', 'today', todayKey],
     queryFn: async () => {
-      const today = new Date().toISOString().split('T')[0];
-      
+      const today = todayKey;
+
       const { data, error } = await supabase
         .from('lead_followups')
         .select('*')
@@ -178,11 +192,12 @@ export const useTodaysFollowups = () => {
 };
 
 export const useUpcomingReceivables = () => {
+  const todayKey = getTodayDateStr();
   return useQuery({
-    queryKey: ['receivables', 'upcoming'],
+    queryKey: ['receivables', 'upcoming', todayKey],
     queryFn: async () => {
-      const today = new Date().toISOString().split('T')[0];
-      
+      const today = todayKey;
+
       const { data, error } = await supabase
         .from('receivables')
         .select(`
@@ -367,8 +382,9 @@ export const CLIENT_WITH_PLANS_SELECT = `
 `;
 
 export const useAtRiskClients = () => {
+  const todayKey = getTodayDateStr();
   return useQuery({
-    queryKey: ['clients', 'at-risk'],
+    queryKey: ['clients', 'at-risk', todayKey],
     queryFn: async () => {
       const { data: clients, error: clientsError } = await supabase
         .from('clients')
@@ -389,7 +405,7 @@ export const useAtRiskClients = () => {
 
       const today = new Date();
       today.setHours(0, 0, 0, 0);
-      const todayStr = today.toISOString().split('T')[0];
+      const todayStr = todayKey;
 
       // Still needed for the inactive-client safety net below (appointments
       // reference clients that may not be in the active-clients query above).

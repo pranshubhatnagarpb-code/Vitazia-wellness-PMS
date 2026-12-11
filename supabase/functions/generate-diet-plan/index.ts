@@ -146,9 +146,26 @@ serve(async (req) => {
 
     if (clientId) {
       const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-      // Prefer the new sb_secret_ key (SERVICE_SECRET_KEY) — see intake-to-client
-      // for why the legacy SUPABASE_SERVICE_ROLE_KEY JWT no longer bypasses RLS.
-      const SERVICE_ROLE = Deno.env.get("SERVICE_SECRET_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+      // Resolve the secret (service-role-equivalent) key, preferring
+      // Supabase's own auto-injected SUPABASE_SECRET_KEYS (a JSON object,
+      // e.g. {"default": "sb_secret_..."}) over the hand-set SERVICE_SECRET_KEY
+      // custom secret — see enable-portal-access for why that fallback order
+      // matters (legacy API keys are disabled on this project, so a stale
+      // SUPABASE_SERVICE_ROLE_KEY JWT silently fails every admin lookup here,
+      // which is what was producing "Client not found" for every client).
+      const resolveServiceRoleKey = (): string => {
+        const keysJson = Deno.env.get("SUPABASE_SECRET_KEYS");
+        if (keysJson) {
+          try {
+            const parsed = JSON.parse(keysJson);
+            if (parsed?.default) return parsed.default as string;
+          } catch {
+            // malformed — fall through to the other sources below
+          }
+        }
+        return Deno.env.get("SERVICE_SECRET_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+      };
+      const SERVICE_ROLE = resolveServiceRoleKey();
       const admin = createClient(SUPABASE_URL, SERVICE_ROLE, {
         auth: { persistSession: false, autoRefreshToken: false },
       });

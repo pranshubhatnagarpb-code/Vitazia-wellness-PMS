@@ -405,7 +405,14 @@ export function buildMealTimeGridHtml(dayGroups: any[]): string {
       <thead>
         <tr>
           <th>Date - Day</th>
-          ${columns.map((c) => `<th>${escapeForGrid(c.period)}${c.time ? ` - ${escapeForGrid(c.time)}` : ''}</th>`).join('')}
+          ${columns.map((c) => {
+            // A meal missing a real period (e.g. from a template saved
+            // before period/time were stored separately) has the same
+            // string duplicated into both fields — show it once instead of
+            // rendering "06:00 AM - 06:00 AM".
+            const label = !c.time || c.time === c.period ? (c.period || c.time) : `${c.period} - ${c.time}`;
+            return `<th>${escapeForGrid(label)}</th>`;
+          }).join('')}
         </tr>
       </thead>
       <tbody>

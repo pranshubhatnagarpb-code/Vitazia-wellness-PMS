@@ -35,16 +35,27 @@ interface TemplateMealTimeRow {
 
 const CATEGORIES = ['Weight Loss', 'PCOD/PCOS', 'Diabetes', 'Thyroid', 'Muscle Gain', 'General Wellness', 'Pregnancy', 'Post Surgery'];
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const DEFAULT_MEAL: TemplateMeal = { time: '', meal: '', alternatives: '', notes: '' };
+const DEFAULT_MEAL: TemplateMeal = { period: '', time: '', meal: '', alternatives: '', notes: '' };
 const DEFAULT_DAY: TemplateDay = {
   day: 'Monday',
   meals: [
-    { time: '7:00 AM', meal: '', alternatives: '', notes: '' },
-    { time: '10:00 AM', meal: '', alternatives: '', notes: '' },
-    { time: '1:00 PM', meal: '', alternatives: '', notes: '' },
-    { time: '4:00 PM', meal: '', alternatives: '', notes: '' },
-    { time: '7:00 PM', meal: '', alternatives: '', notes: '' },
+    { period: 'Early Morning', time: '7:00 AM', meal: '', alternatives: '', notes: '' },
+    { period: 'Breakfast', time: '10:00 AM', meal: '', alternatives: '', notes: '' },
+    { period: 'Lunch', time: '1:00 PM', meal: '', alternatives: '', notes: '' },
+    { period: 'Evening', time: '4:00 PM', meal: '', alternatives: '', notes: '' },
+    { period: 'Dinner', time: '7:00 PM', meal: '', alternatives: '', notes: '' },
   ],
+};
+
+// A meal missing a real `period` (older templates saved before this field
+// existed) ends up with the same string in both fields — show it once
+// instead of rendering e.g. "06:00 AM - 06:00 AM".
+const formatMealPeriodTime = (period: string | undefined, time: string | undefined): string => {
+  const p = period || '';
+  const t = time || '';
+  if (!t || t === p) return p || t;
+  if (!p) return t;
+  return `${p} - ${t}`;
 };
 
 const DRAFT_KEY = 'template_form_draft';
@@ -65,6 +76,7 @@ const Templates = () => {
   const [syncContext, setSyncContext] = useState<'edit' | 'view'>('edit');
   const [editingMealTime, setEditingMealTime] = useState<number | null>(null);
   const [mealTimeEditValue, setMealTimeEditValue] = useState('');
+  const [mealPeriodEditValue, setMealPeriodEditValue] = useState('');
   const [searchFilter, setSearchFilter] = useState('');
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isWordImportOpen, setIsWordImportOpen] = useState(false);
@@ -279,6 +291,7 @@ const Templates = () => {
   const startEditMealTime = (mealTimeIdx: number) => {
     const meal = days[0]?.meals[mealTimeIdx];
     if (meal) {
+      setMealPeriodEditValue(meal.period || '');
       setMealTimeEditValue(meal.time);
       setEditingMealTime(mealTimeIdx);
     }
@@ -287,12 +300,12 @@ const Templates = () => {
   const saveMealTime = () => {
     if (editingMealTime === null) return;
 
-    // Update all days with the new meal time
+    // Update all days with the new meal name/period + time
     const updatedDays = days.map(day => ({
       ...day,
-      meals: day.meals.map((meal, idx) => 
-        idx === editingMealTime 
-          ? { ...meal, time: mealTimeEditValue }
+      meals: day.meals.map((meal, idx) =>
+        idx === editingMealTime
+          ? { ...meal, period: mealPeriodEditValue, time: mealTimeEditValue }
           : meal
       )
     }));
@@ -300,11 +313,13 @@ const Templates = () => {
     setDays(updatedDays);
     setEditingMealTime(null);
     setMealTimeEditValue('');
+    setMealPeriodEditValue('');
   };
 
   const cancelEditMealTime = () => {
     setEditingMealTime(null);
     setMealTimeEditValue('');
+    setMealPeriodEditValue('');
   };
 
   // Sync individual meal content across all days
@@ -459,6 +474,7 @@ const Templates = () => {
   // Tabular meal management functions
   const addMealTime = (position?: number) => {
     const newMeal: TemplateMeal = {
+      period: 'New Meal',
       time: '12:00 PM',
       meal: 'Click to add meal',
       alternatives: '',
@@ -824,27 +840,35 @@ const Templates = () => {
                         <tr className={mealTimeIdx % 2 === 0 ? 'bg-card' : 'bg-muted/30'}>
                           <td className="p-2 font-medium text-foreground text-xs sticky left-0 bg-card">
                             {editingMealTime === mealTimeIdx ? (
-                              <div className="flex items-center gap-1">
-                                <Input 
-                                  value={mealTimeEditValue} 
-                                  onChange={e => setMealTimeEditValue(e.target.value)} 
-                                  className="text-xs h-7 px-2 py-1 min-w-[80px]" 
-                                  placeholder="Time"
+                              <div className="flex flex-col gap-1">
+                                <Input
+                                  value={mealPeriodEditValue}
+                                  onChange={e => setMealPeriodEditValue(e.target.value)}
+                                  className="text-xs h-7 px-2 py-1 min-w-[90px]"
+                                  placeholder="Meal name"
                                   autoFocus
                                 />
-                                <Button size="icon" variant="ghost" className="h-6 w-6" onClick={saveMealTime}>
-                                  <Check className="h-3 w-3 text-green-600" />
-                                </Button>
-                                <Button size="icon" variant="ghost" className="h-6 w-6" onClick={cancelEditMealTime}>
-                                  <X className="h-3 w-3" />
-                                </Button>
+                                <div className="flex items-center gap-1">
+                                  <Input
+                                    value={mealTimeEditValue}
+                                    onChange={e => setMealTimeEditValue(e.target.value)}
+                                    className="text-xs h-7 px-2 py-1 min-w-[80px]"
+                                    placeholder="Time"
+                                  />
+                                  <Button size="icon" variant="ghost" className="h-6 w-6" onClick={saveMealTime}>
+                                    <Check className="h-3 w-3 text-green-600" />
+                                  </Button>
+                                  <Button size="icon" variant="ghost" className="h-6 w-6" onClick={cancelEditMealTime}>
+                                    <X className="h-3 w-3" />
+                                  </Button>
+                                </div>
                               </div>
                             ) : (
-                              <div 
-                                className="cursor-pointer hover:text-primary hover:bg-muted/30 px-1 py-0.5 rounded transition-colors flex items-center gap-1 group" 
+                              <div
+                                className="cursor-pointer hover:text-primary hover:bg-muted/30 px-1 py-0.5 rounded transition-colors flex items-center gap-1 group"
                                 onClick={() => startEditMealTime(mealTimeIdx)}
                               >
-                                {days[0]?.meals[mealTimeIdx]?.time || ''}
+                                {formatMealPeriodTime(days[0]?.meals[mealTimeIdx]?.period, days[0]?.meals[mealTimeIdx]?.time)}
                                 <Pencil className="h-2.5 w-2.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
                               </div>
                             )}
@@ -1007,30 +1031,31 @@ const Templates = () => {
                   if (!viewingTemplate || viewingTemplate.template_data.length === 0) return [];
                   
                   const firstDayMeals = viewingTemplate.template_data[0].meals;
-                  const mealTimeRows: { time: string; dayMeals: { [dayIndex: number]: any } }[] = [];
-                  
+                  const mealTimeRows: { period?: string; time: string; dayMeals: { [dayIndex: number]: any } }[] = [];
+
                   firstDayMeals.forEach((meal, mealIndex) => {
                     const dayMeals: { [dayIndex: number]: any } = {};
-                    
+
                     viewingTemplate.template_data.forEach((dayGroup, dayIndex) => {
                       if (dayGroup.meals[mealIndex]) {
                         dayMeals[dayIndex] = dayGroup.meals[mealIndex];
                       } else {
-                        dayMeals[dayIndex] = { time: meal.time, meal: '', alternatives: '', notes: '' };
+                        dayMeals[dayIndex] = { period: meal.period, time: meal.time, meal: '', alternatives: '', notes: '' };
                       }
                     });
-                    
+
                     mealTimeRows.push({
+                      period: meal.period,
                       time: meal.time,
                       dayMeals
                     });
                   });
-                  
+
                   return mealTimeRows;
                 })().map((mealTimeRow, mealTimeIdx) => (
                   <tr key={mealTimeIdx} className={mealTimeIdx % 2 === 0 ? 'bg-card' : 'bg-muted/30'}>
                     <td className="p-2 font-medium text-foreground text-xs sticky left-0 bg-card">
-                      {mealTimeRow.time}
+                      {formatMealPeriodTime(mealTimeRow.period, mealTimeRow.time)}
                     </td>
                     {viewingTemplate?.template_data.map((day, dayIdx) => {
                       const meal = mealTimeRow.dayMeals[dayIdx];

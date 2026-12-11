@@ -38,12 +38,27 @@ serve(async (req) => {
 
   try {
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-    // Prefer the new sb_secret_ key (SERVICE_SECRET_KEY) — the legacy
-    // auto-injected SUPABASE_SERVICE_ROLE_KEY JWT stopped being honored as a
-    // privileged role once this project's legacy API keys were disabled,
-    // which silently downgraded this client to a non-bypassing role and
-    // made every insert fail RLS.
-    const SERVICE_ROLE = Deno.env.get("SERVICE_SECRET_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    // Resolve the secret (service-role-equivalent) key, preferring
+    // Supabase's own auto-injected SUPABASE_SECRET_KEYS (a JSON object,
+    // e.g. {"default": "sb_secret_..."}) over the hand-set SERVICE_SECRET_KEY
+    // custom secret — see enable-portal-access for the full explanation.
+    // The legacy auto-injected SUPABASE_SERVICE_ROLE_KEY JWT stopped being
+    // honored as a privileged role once this project's legacy API keys were
+    // disabled, which silently downgraded this client to a non-bypassing
+    // role and made every insert fail RLS.
+    const resolveServiceRoleKey = (): string => {
+      const keysJson = Deno.env.get("SUPABASE_SECRET_KEYS");
+      if (keysJson) {
+        try {
+          const parsed = JSON.parse(keysJson);
+          if (parsed?.default) return parsed.default as string;
+        } catch {
+          // malformed — fall through to the other sources below
+        }
+      }
+      return Deno.env.get("SERVICE_SECRET_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    };
+    const SERVICE_ROLE = resolveServiceRoleKey();
     const INTAKE_SECRET = Deno.env.get("INTAKE_SECRET");
 
     // 1. Validate bearer token
