@@ -506,7 +506,18 @@ export const useAtRiskClients = () => {
         });
       }
 
-      return atRiskClients;
+      // Final gate, applied after every rule above (including manual
+      // additions and the meeting-today safety net): a client only belongs
+      // on this list if they actually have a billing entry on file —
+      // receivables is the source of truth for that, regardless of its
+      // status (paid/pending/etc.), so any row at all counts.
+      const { data: billedRows, error: billedError } = await supabase
+        .from('receivables')
+        .select('client_id');
+      if (billedError) throw billedError;
+      const billedClientIds = new Set((billedRows || []).map((r: any) => r.client_id));
+
+      return atRiskClients.filter((c) => billedClientIds.has(c.id));
     },
   });
 };

@@ -109,7 +109,7 @@ const Templates = () => {
     if (!isEditorOpen || editingTemplate) return;
     const hasMeaningfulData = name.trim() || description.trim()
       || days.some(d => d.meals.some(m => m.meal.trim()))
-      || modifiedTemplateValue.mealSlots.length > 0 || modifiedTemplateValue.points.length > 0;
+      || modifiedTemplateValue.mealSlots.length > 0 || modifiedTemplateValue.points.length > 0 || modifiedTemplateValue.notes.trim();
     if (hasMeaningfulData) {
       localStorage.setItem(DRAFT_KEY, JSON.stringify({ name, description, category, instructions, days, templateFormat, modifiedTemplateValue }));
       setHasUnsavedChanges(true);
@@ -135,7 +135,7 @@ const Templates = () => {
         const draft = JSON.parse(saved);
         const hasMeaningfulData = draft.name?.trim() || draft.description?.trim()
           || draft.days?.some((d: any) => d.meals?.some((m: any) => m.meal?.trim()))
-          || draft.modifiedTemplateValue?.mealSlots?.length > 0 || draft.modifiedTemplateValue?.points?.length > 0;
+          || draft.modifiedTemplateValue?.mealSlots?.length > 0 || draft.modifiedTemplateValue?.points?.length > 0 || draft.modifiedTemplateValue?.notes?.trim();
         if (hasMeaningfulData) {
           initialDataRef.current = draft;
           setShowDraftDialog(true);
@@ -180,7 +180,7 @@ const Templates = () => {
     if (t.template_data.length === 0) {
       setTemplateFormat('modified');
       const parsed = parseModifiedDietPlanText(t.instructions || '');
-      setModifiedTemplateValue({ title: parsed.title, mealSlots: parsed.mealSlots, points: parsed.points });
+      setModifiedTemplateValue({ title: parsed.title, mealSlots: parsed.mealSlots, points: parsed.points, notes: parsed.notes });
     } else {
       setTemplateFormat('tabular');
       setModifiedTemplateValue(EMPTY_MODIFIED_PLAN_VALUE);
@@ -205,7 +205,7 @@ const Templates = () => {
     if (t.template_data.length === 0) {
       setTemplateFormat('modified');
       const parsed = parseModifiedDietPlanText(t.instructions || '');
-      setModifiedTemplateValue({ title: parsed.title, mealSlots: parsed.mealSlots, points: parsed.points });
+      setModifiedTemplateValue({ title: parsed.title, mealSlots: parsed.mealSlots, points: parsed.points, notes: parsed.notes });
     } else {
       setTemplateFormat('tabular');
       setModifiedTemplateValue(EMPTY_MODIFIED_PLAN_VALUE);
@@ -835,6 +835,20 @@ const Templates = () => {
                     </tr>
                   </thead>
                   <tbody>
+                    {/* Add meal row before the first meal time */}
+                    <tr className="bg-primary/5">
+                      <td colSpan={days.length + 2} className="p-1 text-center">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-xs text-primary hover:bg-primary/10 h-6 px-2"
+                          onClick={() => addMealTime(0)}
+                        >
+                          <Plus className="h-3 w-3 mr-1" />
+                          Add Meal Time Here
+                        </Button>
+                      </td>
+                    </tr>
                     {days[0]?.meals.map((_, mealTimeIdx) => (
                       <Fragment key={mealTimeIdx}>
                         <tr className={mealTimeIdx % 2 === 0 ? 'bg-card' : 'bg-muted/30'}>
@@ -878,23 +892,23 @@ const Templates = () => {
                             return (
                               <td key={dayIdx} className="p-2 border-l">
                                 <div className="space-y-1">
-                                  <Input
+                                  <Textarea
                                     value={meal.meal}
                                     onChange={e => updateMeal(dayIdx, mealTimeIdx, 'meal', e.target.value)}
                                     placeholder="Meal"
-                                    className="text-sm h-9 px-3 py-2 min-w-[180px]"
+                                    className="text-sm min-h-[90px] px-3 py-2 min-w-[180px]"
                                   />
-                                  <Input
+                                  <Textarea
                                     value={meal.alternatives}
                                     onChange={e => updateMeal(dayIdx, mealTimeIdx, 'alternatives', e.target.value)}
                                     placeholder="Alternatives"
-                                    className="text-sm h-9 px-3 py-2 min-w-[180px]"
+                                    className="text-sm min-h-[70px] px-3 py-2 min-w-[180px]"
                                   />
-                                  <Input
+                                  <Textarea
                                     value={meal.notes}
                                     onChange={e => updateMeal(dayIdx, mealTimeIdx, 'notes', e.target.value)}
                                     placeholder="Notes"
-                                    className="text-sm h-9 px-3 py-2 min-w-[180px]"
+                                    className="text-sm min-h-[70px] px-3 py-2 min-w-[180px]"
                                   />
                                 </div>
                               </td>

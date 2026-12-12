@@ -12,9 +12,10 @@ export interface ModifiedPlanValue {
   title: string;
   mealSlots: ModifiedMealSlot[];
   points: string[];
+  notes: string;
 }
 
-export const EMPTY_MODIFIED_PLAN_VALUE: ModifiedPlanValue = { title: '', mealSlots: [], points: [] };
+export const EMPTY_MODIFIED_PLAN_VALUE: ModifiedPlanValue = { title: '', mealSlots: [], points: [], notes: '' };
 
 interface Props {
   value: ModifiedPlanValue;
@@ -42,7 +43,7 @@ export const ModifiedDietPlanEditor = ({ value, onChange }: Props) => {
       toast.error('Could not find any meal time-slots (e.g. "Breakfast (8:00-8:30)") in this text.');
       return;
     }
-    onChange({ title: result.title, mealSlots: result.mealSlots, points: result.points });
+    onChange({ title: result.title, mealSlots: result.mealSlots, points: result.points, notes: result.notes });
     setPointsDraft(result.points.join('\n'));
     setShowPaste(false);
   };
@@ -86,6 +87,16 @@ export const ModifiedDietPlanEditor = ({ value, onChange }: Props) => {
           value={value.title}
           onChange={(e) => onChange({ ...value, title: e.target.value })}
           placeholder="MODIFIED DIET PLAN"
+        />
+      </div>
+
+      <div className="space-y-2">
+        <Label>Notes</Label>
+        <Textarea
+          value={value.notes}
+          onChange={(e) => onChange({ ...value, notes: e.target.value })}
+          className="min-h-[90px] text-sm"
+          placeholder="General notes shown above the meal plan (e.g. instructions, dietary cautions) — prints even if no meal time-slots are added yet."
         />
       </div>
 

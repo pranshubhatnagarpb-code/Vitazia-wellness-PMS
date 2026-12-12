@@ -16,7 +16,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Sparkles, Download, Loader2, Pencil, Check, X, CheckCircle2, Plus, Trash2, Save, CalendarIcon, BookTemplate, RefreshCw, Copy, Calendar as CalendarDays, Hash, Clock, ChevronsUpDown, Undo2, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
-import { fetchAffiliateProductsForPlan, buildMealTimeGridHtml } from '@/lib/dietPlanPdf';
+import { fetchAffiliateProductsForPlan, buildMealTimeGridHtml, parseModifiedDietPlanText } from '@/lib/dietPlanPdf';
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { Client } from '@/hooks/useClients';
 import { cn } from '@/lib/utils';
@@ -309,11 +309,10 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
   const [userManuallySetDayCount, setUserManuallySetDayCount] = useState(false);
   const { data: allTemplates = [], isLoading: loadingTemplates } = useDietChartTemplates();
   // This editor only ever builds a day/meal grid (dayGroups always assumed
-  // non-empty below) — a "Modified" template (template_data: []) loaded
-  // here would leave dayGroups empty and crash the table UI. Modified
-  // templates are applied from the Diet Section's own Modified-mode editor
-  // instead, so they're filtered out of this picker entirely.
-  const templates = allTemplates.filter((t) => t.template_data.length > 0);
+  // non-empty below), so a "Modified" template (template_data: []) can't be
+  // loaded into it directly — useTemplate() below routes those into the same
+  // EditModifiedDietPlanDialog used for Edit & Reuse instead of crashing.
+  const templates = allTemplates;
   const [showDaySyncDialog, setShowDaySyncDialog] = useState(false);
   const [sourceDayIndex, setSourceDayIndex] = useState<number | null>(null);
   const [targetDayIndex, setTargetDayIndex] = useState<string>('all');
@@ -913,6 +912,29 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
 
   // Use template function
   const useTemplate = (template: DietChartTemplate) => {
+    if (template.template_data.length === 0) {
+      if (!selectedClientId || !selectedClient) {
+        toast.error('Select a client to use this template for first.');
+        return;
+      }
+      const parsed = parseModifiedDietPlanText(template.instructions || '');
+      setReuseModifiedPlanData({
+        id: template.id,
+        client_id: selectedClientId,
+        clientName: selectedClient.name,
+        source: 'reuse',
+        title: parsed.title,
+        mealSlots: parsed.mealSlots,
+        points: parsed.points,
+        notes: parsed.notes,
+        startDate: new Date().toISOString().slice(0, 10),
+        weekNumber: undefined,
+      });
+      setShowTemplateOptions(false);
+      setTemplateSearch('');
+      return;
+    }
+
     const dietPlan = convertTemplateToDietPlan(template);
     setGeneratedPlan(dietPlan);
     setPlanHistory([]);
@@ -1263,6 +1285,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
         title: planData.modifiedTitle || 'MODIFIED DIET PLAN',
         mealSlots: planData.modifiedMealSlots || [],
         points: planData.modifiedPoints || [],
+        notes: planData.modifiedNotes || '',
         startDate: planData.startDate || new Date().toISOString().slice(0, 10),
         weekNumber: undefined,
       });
@@ -2224,7 +2247,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                               </p>
                             )}
                             <p className="text-xs text-muted-foreground mt-1">
-                              {template.template_data.length} day(s) • Updated: {new Date(template.updated_at).toLocaleDateString()}
+                              {template.template_data.length === 0 ? 'Modified Diet Plan' : `${template.template_data.length} day(s)`} • Updated: {new Date(template.updated_at).toLocaleDateString()}
                             </p>
                           </div>
                           <Button size="sm" variant="outline" className="ml-3">
@@ -3247,6 +3270,20 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                     </tr>
                   </thead>
                   <tbody>
+                    {/* Add meal row before the first meal time */}
+                    <tr className="bg-primary/5">
+                      <td colSpan={generatedPlan.dayGroups.length + 2} className="p-1 text-center">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-xs text-primary hover:bg-primary/10 h-6 px-2"
+                          onClick={() => addMealRow(0)}
+                        >
+                          <Plus className="h-3 w-3 mr-1" />
+                          Add Meal Time Here
+                        </Button>
+                      </td>
+                    </tr>
                     {generatedPlan.dayGroups[0]?.meals.map((_, mealTimeIdx) => (
                       <React.Fragment key={mealTimeIdx}>
                         <tr className={mealTimeIdx % 2 === 0 ? 'bg-card' : 'bg-muted/30'}>
@@ -3296,11 +3333,11 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                                 <div className="space-y-1">
                                   {isEditingFoodPlan ? (
                                     <div className="flex flex-col gap-1">
-                                      <Input
+                                      <Textarea
                                         value={editValue}
                                         onChange={e => setEditValue(e.target.value)}
-                                        onKeyDown={e => { if (e.key === 'Enter') saveEditCell(); if (e.key === 'Escape') setEditingCell(null); }}
-                                        className="text-sm h-9 px-3 py-2 min-w-[300px]"
+                                        onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveEditCell(); } if (e.key === 'Escape') setEditingCell(null); }}
+                                        className="text-sm min-h-[90px] px-3 py-2 min-w-[300px]"
                                         autoFocus
                                       />
                                       <div className="flex gap-1">
@@ -3319,11 +3356,11 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                                   
                                   {isEditingAlternative ? (
                                     <div className="flex flex-col gap-1">
-                                      <Input
+                                      <Textarea
                                         value={editValue}
                                         onChange={e => setEditValue(e.target.value)}
-                                        onKeyDown={e => { if (e.key === 'Enter') saveEditCell(); if (e.key === 'Escape') setEditingCell(null); }}
-                                        className="text-sm h-9 px-3 py-2 min-w-[300px]"
+                                        onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveEditCell(); } if (e.key === 'Escape') setEditingCell(null); }}
+                                        className="text-sm min-h-[70px] px-3 py-2 min-w-[300px]"
                                         autoFocus
                                       />
                                       <div className="flex gap-1">
@@ -3342,11 +3379,11 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                                   
                                   {isEditingNotes ? (
                                     <div className="flex flex-col gap-1">
-                                      <Input
+                                      <Textarea
                                         value={editValue}
                                         onChange={e => setEditValue(e.target.value)}
-                                        onKeyDown={e => { if (e.key === 'Enter') saveEditCell(); if (e.key === 'Escape') setEditingCell(null); }}
-                                        className="text-sm h-9 px-3 py-2 min-w-[300px]"
+                                        onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveEditCell(); } if (e.key === 'Escape') setEditingCell(null); }}
+                                        className="text-sm min-h-[70px] px-3 py-2 min-w-[300px]"
                                         autoFocus
                                       />
                                       <div className="flex gap-1">

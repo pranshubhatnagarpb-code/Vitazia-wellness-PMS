@@ -19,6 +19,7 @@ import {
 import { useUpdateClient } from '@/hooks/useClients';
 import { ClientBodyMeasurementsPanel } from '@/components/body-measurements/ClientBodyMeasurementsPanel';
 import { ServiceRenewalHistory } from '@/components/clients/ServiceRenewalHistory';
+import { ServicePauseHistory } from '@/components/clients/ServicePauseHistory';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -836,8 +837,9 @@ const ClientDetail = () => {
           <ProfileTab client={client} />
         </TabsContent>
 
-        <TabsContent value="service">
+        <TabsContent value="service" className="space-y-6">
           <ServiceRenewalHistory client={client} />
+          <ServicePauseHistory client={client} />
         </TabsContent>
 
         <TabsContent value="intake">

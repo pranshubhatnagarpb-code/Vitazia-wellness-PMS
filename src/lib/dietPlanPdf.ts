@@ -281,6 +281,7 @@ export interface ModifiedMealSlot {
 const MODIFIED_HEADER_RE = /^([A-Za-z][A-Za-z0-9 /&.'-]*?)\s*\(([^)]*\d[^)]*)\)\s*$/;
 const MODIFIED_POINTS_HEADER_RE = /^points\s+to\s+remember\s*:?$/i;
 const MODIFIED_POINT_LINE_RE = /^\d+[.)]\s*-?\s*(.*)$/;
+const MODIFIED_NOTES_HEADER_RE = /^notes\s*:?$/i;
 
 // Parses raw pasted text (copied straight out of a Word doc / PDF like the
 // sample "MODIFIED DIET PLAN" chart) into meal slots + points. Paragraphs
@@ -288,7 +289,7 @@ const MODIFIED_POINT_LINE_RE = /^\d+[.)]\s*-?\s*(.*)$/;
 // "<Label> (<time range>)" starts a new slot, a paragraph that's just
 // "Points to remember" switches into numbered-points mode, and anything
 // else is appended to whichever slot is currently open.
-export function parseModifiedDietPlanText(raw: string): { title: string; mealSlots: ModifiedMealSlot[]; points: string[] } {
+export function parseModifiedDietPlanText(raw: string): { title: string; mealSlots: ModifiedMealSlot[]; points: string[]; notes: string } {
   const blocks = (raw || '')
     .replace(/\r\n/g, '\n')
     .split(/\n\s*\n/)
@@ -298,13 +299,25 @@ export function parseModifiedDietPlanText(raw: string): { title: string; mealSlo
   let title = '';
   const mealSlots: ModifiedMealSlot[] = [];
   const points: string[] = [];
-  let mode: 'title' | 'slots' | 'points' = 'title';
+  const notesLines: string[] = [];
+  let mode: 'title' | 'slots' | 'points' | 'notes' = 'title';
   let current: ModifiedMealSlot | null = null;
 
   for (const block of blocks) {
     const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
     if (lines.length === 0) continue;
     const firstLine = lines[0];
+
+    // "Notes:" usually sits right after the title, before the meal slots —
+    // unlike points mode (always the final section, so sticky below), a
+    // later meal-slot or points header still ends it.
+    if (MODIFIED_NOTES_HEADER_RE.test(firstLine) && mode !== 'points') {
+      mode = 'notes';
+      current = null;
+      const rest = lines.slice(1).join('\n');
+      if (rest) notesLines.push(rest);
+      continue;
+    }
 
     if (MODIFIED_POINTS_HEADER_RE.test(firstLine)) {
       mode = 'points';
@@ -332,6 +345,11 @@ export function parseModifiedDietPlanText(raw: string): { title: string; mealSlo
       continue;
     }
 
+    if (mode === 'notes') {
+      notesLines.push(block);
+      continue;
+    }
+
     if (mode === 'title' && mealSlots.length === 0) {
       if (!title) title = firstLine;
       continue;
@@ -342,7 +360,7 @@ export function parseModifiedDietPlanText(raw: string): { title: string; mealSlo
     }
   }
 
-  return { title: title || 'MODIFIED DIET PLAN', mealSlots, points };
+  return { title: title || 'MODIFIED DIET PLAN', mealSlots, points, notes: notesLines.join('\n\n') };
 }
 
 // Inverse of parseModifiedDietPlanText — turns an edited {title, mealSlots,
@@ -350,9 +368,10 @@ export function parseModifiedDietPlanText(raw: string): { title: string; mealSlo
 // Modified-format template can store it in diet_chart_templates.instructions
 // (same convention as a Word-imported template) and still be re-parsed
 // losslessly later, without any schema change.
-export function serializeModifiedPlanText(data: { title: string; mealSlots: ModifiedMealSlot[]; points: string[] }): string {
+export function serializeModifiedPlanText(data: { title: string; mealSlots: ModifiedMealSlot[]; points: string[]; notes?: string }): string {
   const parts: string[] = [];
   if (data.title) parts.push(data.title);
+  if (data.notes) parts.push(['Notes:', data.notes].join('\n'));
   data.mealSlots.forEach((slot) => {
     const header = slot.time ? `${slot.label} (${slot.time})` : slot.label;
     parts.push([header, slot.description].filter(Boolean).join('\n'));
@@ -369,11 +388,20 @@ export function serializeModifiedPlanText(data: { title: string; mealSlots: Modi
 export function buildModifiedPlanBodyHtml(aiData: any): string {
   const slots: ModifiedMealSlot[] = aiData?.modifiedMealSlots ?? [];
   const points: string[] = aiData?.modifiedPoints ?? [];
-  if (slots.length === 0 && points.length === 0) return '';
+  const notes: string = (aiData?.modifiedNotes ?? '').trim();
+  // A plan can be notes-only (no meal slots written yet) — still render the
+  // KYC/logo header plus this notes block, just with no meal data, instead
+  // of printing a blank body.
+  if (slots.length === 0 && points.length === 0 && !notes) return '';
 
   const esc = (s: string) => (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
   return `
+    ${notes ? `
+      <div style="margin-bottom:22px;">
+        <h3 style="font-size:12px;margin-bottom:6px;">Diet Notes</h3>
+        <p style="font-size:11px;line-height:1.6;white-space:pre-wrap;margin:0;">${esc(notes)}</p>
+      </div>` : ''}
     ${slots.map((slot) => `
       <div style="margin-bottom:16px;">
         <h3 style="font-size:12px;margin-bottom:4px;">${esc(slot.label)}${slot.time ? ` (${esc(slot.time)})` : ''}</h3>

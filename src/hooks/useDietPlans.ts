@@ -88,6 +88,7 @@ interface CreateModifiedDietPlanInput {
   title: string;
   mealSlots: { label: string; time: string; description: string }[];
   points: string[];
+  notes?: string;
 }
 
 // "Modified Diet Plan" format — a flat list of meal time-slots + a "Points
@@ -129,6 +130,7 @@ export const useCreateModifiedDietPlan = () => {
         modifiedTitle: input.title || 'MODIFIED DIET PLAN',
         modifiedMealSlots: input.mealSlots,
         modifiedPoints: input.points,
+        modifiedNotes: input.notes || '',
         startDate: input.start_date,
         editableStartDate: input.start_date,
         editableWeekNumber: String(resolvedWeekNumber),
@@ -169,6 +171,7 @@ interface UpdateModifiedDietPlanInput {
   title: string;
   mealSlots: { label: string; time: string; description: string }[];
   points: string[];
+  notes?: string;
 }
 
 // Updates an existing Modified-format plan in place (the "Edit" action in
@@ -200,6 +203,7 @@ export const useUpdateModifiedDietPlan = () => {
         modifiedTitle: input.title || 'MODIFIED DIET PLAN',
         modifiedMealSlots: input.mealSlots,
         modifiedPoints: input.points,
+        modifiedNotes: input.notes ?? prevData.modifiedNotes ?? '',
         startDate: input.start_date,
         editableStartDate: input.start_date,
         editableWeekNumber: weekNumber ? String(weekNumber) : prevData.editableWeekNumber,

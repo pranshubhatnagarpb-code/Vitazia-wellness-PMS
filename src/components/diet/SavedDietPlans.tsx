@@ -141,6 +141,7 @@ const SavedDietPlans = () => {
       title: ai.modifiedTitle || '',
       mealSlots: ai.modifiedMealSlots || [],
       points: ai.modifiedPoints || [],
+      notes: ai.modifiedNotes || '',
       startDate: ai.editableStartDate || ai.startDate || plan.start_date || new Date().toISOString(),
       weekNumber: ai.editableWeekNumber ? parseInt(ai.editableWeekNumber, 10) : (plan.week_number || undefined),
     });

@@ -279,8 +279,8 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
       toast.error('Select a client first');
       return;
     }
-    if (modifiedValue.mealSlots.length === 0) {
-      toast.error('No meal time-slots to import');
+    if (modifiedValue.mealSlots.length === 0 && modifiedValue.points.length === 0 && !modifiedValue.notes.trim()) {
+      toast.error('No meal time-slots or notes to import');
       return;
     }
 
@@ -293,6 +293,7 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
         title: modifiedValue.title,
         mealSlots: modifiedValue.mealSlots,
         points: modifiedValue.points,
+        notes: modifiedValue.notes,
       });
       toast.success(`Imported modified diet plan for ${client?.name || 'client'}`);
       handleOpenChange(false);
@@ -534,7 +535,7 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
 
             <DialogFooter>
               <Button variant="ghost" onClick={() => handleOpenChange(false)} disabled={createModifiedPlan.isPending}>Cancel</Button>
-              <Button onClick={handleImportModified} disabled={createModifiedPlan.isPending || modifiedValue.mealSlots.length === 0 || !clientId}>
+              <Button onClick={handleImportModified} disabled={createModifiedPlan.isPending || (modifiedValue.mealSlots.length === 0 && modifiedValue.points.length === 0 && !modifiedValue.notes.trim()) || !clientId}>
                 {createModifiedPlan.isPending ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Importing...</> : 'Import Modified Plan'}
               </Button>
             </DialogFooter>

@@ -76,3 +76,41 @@ export const useRenewClientService = () => {
     },
   });
 };
+
+export interface EditClientRenewalInput {
+  renewalId: string;
+  clientId: string;
+  newStartDate: string;
+  newDurationMonths: number;
+  amountPaid?: number | null;
+  notes?: string | null;
+}
+
+export const useEditClientRenewal = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (input: EditClientRenewalInput) => {
+      const { data, error } = await supabase.rpc('edit_client_service_renewal', {
+        p_renewal_id: input.renewalId,
+        p_new_start_date: input.newStartDate,
+        p_new_duration_months: input.newDurationMonths,
+        p_amount_paid: input.amountPaid ?? null,
+        p_notes: input.notes ?? null,
+      });
+
+      if (error) throw error;
+      return data as unknown as ServiceRenewal;
+    },
+    onSuccess: (_data, input) => {
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
+      queryClient.invalidateQueries({ queryKey: ['clients', 'active'] });
+      queryClient.invalidateQueries({ queryKey: ['client', input.clientId] });
+      queryClient.invalidateQueries({ queryKey: ['client-renewals', input.clientId] });
+      toast.success('Renewal updated');
+    },
+    onError: (error: Error) => {
+      toast.error('Failed to update renewal', { description: error.message });
+    },
+  });
+};

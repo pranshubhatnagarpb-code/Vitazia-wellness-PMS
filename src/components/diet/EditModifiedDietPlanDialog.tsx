@@ -16,6 +16,7 @@ export interface ModifiedEditPlanData {
   title: string;
   mealSlots: { label: string; time: string; description: string }[];
   points: string[];
+  notes?: string;
   startDate: string;
   weekNumber?: number;
 }
@@ -30,7 +31,7 @@ interface Props {
 // updateExistingPlan/saveReusedPlan, built on the same ModifiedDietPlanEditor
 // used to author them in Diet Section / Templates.
 export const EditModifiedDietPlanDialog = ({ data, onClose }: Props) => {
-  const [value, setValue] = useState<ModifiedPlanValue>({ title: data.title, mealSlots: data.mealSlots, points: data.points });
+  const [value, setValue] = useState<ModifiedPlanValue>({ title: data.title, mealSlots: data.mealSlots, points: data.points, notes: data.notes || '' });
   const [startDate, setStartDate] = useState(data.startDate.slice(0, 10));
   const [weekNumber, setWeekNumber] = useState(data.weekNumber ? String(data.weekNumber) : '');
 
@@ -39,8 +40,11 @@ export const EditModifiedDietPlanDialog = ({ data, onClose }: Props) => {
   const isSaving = updatePlan.isPending || createPlan.isPending;
 
   const handleSave = async () => {
-    if (value.mealSlots.length === 0) {
-      toast.error('Add at least one meal time-slot before saving.');
+    // A plan with no meal slots is valid as long as there's something else
+    // to show (e.g. notes-only) — print the KYC/logo header with just the
+    // notes instead of blocking the save outright.
+    if (value.mealSlots.length === 0 && value.points.length === 0 && !value.notes.trim()) {
+      toast.error('Add at least a meal time-slot or some notes before saving.');
       return;
     }
     try {
@@ -52,6 +56,7 @@ export const EditModifiedDietPlanDialog = ({ data, onClose }: Props) => {
           title: value.title,
           mealSlots: value.mealSlots,
           points: value.points,
+          notes: value.notes,
         });
       } else {
         await createPlan.mutateAsync({
@@ -61,6 +66,7 @@ export const EditModifiedDietPlanDialog = ({ data, onClose }: Props) => {
           title: value.title,
           mealSlots: value.mealSlots,
           points: value.points,
+          notes: value.notes,
         });
       }
       onClose();

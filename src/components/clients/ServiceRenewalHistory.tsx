@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { useClientRenewals } from '@/hooks/useServiceRenewals';
+import { useClientRenewals, type ServiceRenewal } from '@/hooks/useServiceRenewals';
 import { RenewServiceDialog } from './RenewServiceDialog';
 import type { Client } from '@/hooks/useClients';
 
@@ -15,6 +15,7 @@ const fmtDateTime = (d: string) =>
 export const ServiceRenewalHistory = ({ client }: { client: Client }) => {
   const { data: renewals = [], isLoading } = useClientRenewals(client.id);
   const [renewOpen, setRenewOpen] = useState(false);
+  const [editingRenewal, setEditingRenewal] = useState<ServiceRenewal | null>(null);
 
   const isExpired = client.service_end_date ? new Date(client.service_end_date) < new Date(new Date().toDateString()) : false;
 
@@ -69,13 +70,24 @@ export const ServiceRenewalHistory = ({ client }: { client: Client }) => {
             <p className="text-sm text-muted-foreground">No renewals recorded yet.</p>
           ) : (
             <div className="space-y-3">
-              {renewals.map((r) => (
+              {renewals.map((r, idx) => (
                 <div key={r.id} className="rounded-md border p-3 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-1">
                     <span className="font-medium">
                       {fmtDate(r.previous_service_end_date)} → {fmtDate(r.new_service_end_date)}
                     </span>
-                    <span className="text-xs text-muted-foreground">{fmtDateTime(r.renewed_at)}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-muted-foreground">{fmtDateTime(r.renewed_at)}</span>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-6 w-6"
+                        onClick={() => setEditingRenewal(r)}
+                        title={idx === 0 ? 'Edit latest renewal' : 'Edit this past renewal record'}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
                   </div>
                   <div className="mt-1 text-xs text-muted-foreground">
                     {r.new_service_duration_months} month(s) from {fmtDate(r.new_service_start_date)}
@@ -91,6 +103,16 @@ export const ServiceRenewalHistory = ({ client }: { client: Client }) => {
       </Card>
 
       <RenewServiceDialog client={client} open={renewOpen} onOpenChange={setRenewOpen} />
+
+      {editingRenewal && (
+        <RenewServiceDialog
+          client={client}
+          open={!!editingRenewal}
+          onOpenChange={(open) => { if (!open) setEditingRenewal(null); }}
+          renewal={editingRenewal}
+          isLatestRenewal={renewals[0]?.id === editingRenewal.id}
+        />
+      )}
     </div>
   );
 };

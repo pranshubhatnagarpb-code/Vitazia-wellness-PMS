@@ -81,7 +81,7 @@ const DietSection = () => {
     const template = modifiedTemplates.find((t) => t.id === templateId);
     if (!template) return;
     const parsed = parseModifiedDietPlanText(template.instructions || '');
-    setModifiedValue({ title: parsed.title, mealSlots: parsed.mealSlots, points: parsed.points });
+    setModifiedValue({ title: parsed.title, mealSlots: parsed.mealSlots, points: parsed.points, notes: parsed.notes });
   };
 
   const saveModifiedPlan = async () => {
@@ -89,8 +89,11 @@ const DietSection = () => {
       toast.error('Please select a client');
       return;
     }
-    if (modifiedValue.mealSlots.length === 0) {
-      toast.error('Add at least one meal time-slot');
+    // A plan with no meal slots is still valid as long as there's something
+    // else to print — e.g. notes-only, which renders with the KYC/logo
+    // header and no meal data instead of being blocked outright.
+    if (modifiedValue.mealSlots.length === 0 && modifiedValue.points.length === 0 && !modifiedValue.notes.trim()) {
+      toast.error('Add at least a meal time-slot or some notes');
       return;
     }
     try {
@@ -101,6 +104,7 @@ const DietSection = () => {
         title: modifiedValue.title,
         mealSlots: modifiedValue.mealSlots,
         points: modifiedValue.points,
+        notes: modifiedValue.notes,
       });
       setModifiedClient('');
       setModifiedWeekNumber('');
