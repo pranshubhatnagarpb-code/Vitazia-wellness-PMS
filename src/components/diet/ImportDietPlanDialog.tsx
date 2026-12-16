@@ -129,6 +129,7 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
   const [importing, setImporting] = useState(false);
 
   const [pdfFile, setPdfFile] = useState<File | null>(null);
+  const [pdfDayCount, setPdfDayCount] = useState('');
   const [publishPdf, setPublishPdf] = useState(true);
   const [pdfImporting, setPdfImporting] = useState(false);
 
@@ -143,6 +144,7 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
     setRows([]);
     setParseError('');
     setPdfFile(null);
+    setPdfDayCount('');
     setPublishPdf(true);
     setModifiedValue(EMPTY_MODIFIED_PLAN_VALUE);
   };
@@ -311,6 +313,11 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
       toast.error('Choose a PDF file first');
       return;
     }
+    const dayCount = parseInt(pdfDayCount, 10);
+    if (!Number.isFinite(dayCount) || dayCount <= 0) {
+      toast.error('Enter how many days this PDF plan covers');
+      return;
+    }
 
     setPdfImporting(true);
     try {
@@ -327,7 +334,12 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
 
       // Create a diet_plans row FIRST so the upload shows up in Saved Diet
       // Plans (which lists from diet_plans, not client_diet_plan_files) —
-      // then attach the uploaded file to it via diet_plan_id.
+      // then attach the uploaded file to it via diet_plan_id. is_ai_generated
+      // stays false (this is a raw file, not structured plan data) — but
+      // ai_plan_data still carries editableDayCount so the plan's actual
+      // duration is known rather than silently computed as "0 days" (the
+      // getDayCount()/getPlanDayCount() checks for editableDayCount don't
+      // require is_ai_generated, specifically so this works).
       const { data: planRow, error: planErr } = await supabase
         .from('diet_plans')
         .insert({
@@ -336,6 +348,7 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
           week_number: resolvedWeekNumber,
           status: 'approved',
           is_ai_generated: false,
+          ai_plan_data: { editableDayCount: String(dayCount) } as any,
           start_date: startDate,
         })
         .select()
@@ -548,7 +561,7 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
               there like any other chart) and is what the client's portal app shows under their diet plan.
             </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="space-y-2">
                 <Label>Start Date</Label>
                 <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
@@ -561,6 +574,16 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
                   value={weekNumber}
                   onChange={(e) => setWeekNumber(e.target.value)}
                   placeholder="Auto"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Number of Days *</Label>
+                <Input
+                  type="number"
+                  min="1"
+                  value={pdfDayCount}
+                  onChange={(e) => setPdfDayCount(e.target.value)}
+                  placeholder="e.g., 7"
                 />
               </div>
             </div>
@@ -586,7 +609,7 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
 
             <DialogFooter>
               <Button variant="ghost" onClick={() => handleOpenChange(false)} disabled={pdfImporting}>Cancel</Button>
-              <Button onClick={handlePdfUpload} disabled={pdfImporting || !pdfFile || !clientId}>
+              <Button onClick={handlePdfUpload} disabled={pdfImporting || !pdfFile || !clientId || !pdfDayCount}>
                 {pdfImporting ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Uploading...</> : <><FileText className="h-4 w-4 mr-2" />Upload PDF</>}
               </Button>
             </DialogFooter>

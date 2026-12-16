@@ -33,6 +33,7 @@ export const EditUploadedDietPlanDialog = ({ plan, source, onClose }: Props) => 
 
   const [startDate, setStartDate] = useState((plan.start_date || new Date().toISOString()).slice(0, 10));
   const [weekNumber, setWeekNumber] = useState(plan.week_number ? String(plan.week_number) : '');
+  const [dayCount, setDayCount] = useState(plan.ai_plan_data?.editableDayCount ? String(plan.ai_plan_data.editableDayCount) : '');
   const [newFile, setNewFile] = useState<File | null>(null);
   const [publish, setPublish] = useState(source === 'edit' ? !!(attachedFile?.is_published ?? plan.is_published) : true);
   const [isSaving, setIsSaving] = useState(false);
@@ -71,6 +72,12 @@ export const EditUploadedDietPlanDialog = ({ plan, source, onClose }: Props) => 
   };
 
   const handleSave = async () => {
+    const resolvedDayCount = parseInt(dayCount, 10);
+    if (!Number.isFinite(resolvedDayCount) || resolvedDayCount <= 0) {
+      toast.error('Enter how many days this PDF plan covers');
+      return;
+    }
+
     setIsSaving(true);
     try {
       if (source === 'edit') {
@@ -83,6 +90,7 @@ export const EditUploadedDietPlanDialog = ({ plan, source, onClose }: Props) => 
             plan_name: planName,
             week_number: resolvedWeek,
             start_date: startDate,
+            ai_plan_data: { ...(plan.ai_plan_data || {}), editableDayCount: String(resolvedDayCount) },
             updated_at: new Date().toISOString(),
           })
           .eq('id', plan.id);
@@ -124,6 +132,7 @@ export const EditUploadedDietPlanDialog = ({ plan, source, onClose }: Props) => 
             week_number: resolvedWeek,
             status: 'approved',
             is_ai_generated: false,
+            ai_plan_data: { editableDayCount: String(resolvedDayCount) },
             start_date: startDate,
           })
           .select()
@@ -178,7 +187,7 @@ export const EditUploadedDietPlanDialog = ({ plan, source, onClose }: Props) => 
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-3 gap-4">
             <div className="space-y-2">
               <Label>Start Date</Label>
               <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
@@ -191,6 +200,16 @@ export const EditUploadedDietPlanDialog = ({ plan, source, onClose }: Props) => 
                 value={weekNumber}
                 onChange={(e) => setWeekNumber(e.target.value)}
                 placeholder="Auto"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Number of Days *</Label>
+              <Input
+                type="number"
+                min={1}
+                value={dayCount}
+                onChange={(e) => setDayCount(e.target.value)}
+                placeholder="e.g., 7"
               />
             </div>
           </div>
@@ -217,7 +236,7 @@ export const EditUploadedDietPlanDialog = ({ plan, source, onClose }: Props) => 
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button onClick={handleSave} disabled={isSaving}>
+          <Button onClick={handleSave} disabled={isSaving || !dayCount}>
             {isSaving && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}
             {source === 'edit' ? 'Save Changes' : 'Save as New Plan'}
           </Button>

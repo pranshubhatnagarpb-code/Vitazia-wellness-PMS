@@ -290,7 +290,10 @@ const getPlanStartDate = (plan: any) => {
 
 // Get actual number of days from plan data
 const getPlanDayCount = (plan: any) => {
-  if (plan.is_ai_generated && plan.ai_plan_data && plan.ai_plan_data.editableDayCount) {
+  // Not gated on is_ai_generated — an "Upload PDF" plan (is_ai_generated:
+  // false) still carries ai_plan_data.editableDayCount as its only source of
+  // a real duration, since it has no dayGroups/diet_plan_days of its own.
+  if (plan.ai_plan_data && plan.ai_plan_data.editableDayCount) {
     return parseInt(plan.ai_plan_data.editableDayCount);
   }
   if (plan.diet_plan_days && plan.diet_plan_days.length > 0) {
@@ -419,17 +422,35 @@ export const useAtRiskClients = () => {
 
       const { data: overrides, error: overridesError } = await supabase
         .from('dashboard_pending_overrides')
-        .select('id, client_id, kind, note, clients ( id, name, phone )');
+        .select('id, client_id, kind, note, created_at, clients ( id, name, phone )');
       if (overridesError) throw overridesError;
-
-      const dismissedIds = new Set(
-        (overrides || []).filter((o: any) => o.kind === 'dismissed').map((o: any) => o.client_id)
-      );
-      const addedOverrides = (overrides || []).filter((o: any) => o.kind === 'added');
 
       const today = new Date();
       today.setHours(0, 0, 0, 0);
       const todayStr = todayKey;
+
+      // Most recent dismissal per client.
+      const dismissedAtMap = new Map<string, number>();
+      (overrides || []).forEach((o: any) => {
+        if (o.kind !== 'dismissed') return;
+        const t = new Date(o.created_at).getTime();
+        const existing = dismissedAtMap.get(o.client_id);
+        if (existing === undefined || t > existing) dismissedAtMap.set(o.client_id, t);
+      });
+      const addedOverrides = (overrides || []).filter((o: any) => o.kind === 'added');
+
+      // A dismiss only lasts for the day it was made — it used to suppress
+      // a client from this list forever, so once dismissed, a client who
+      // later had a brand new plan lapse all over again stayed silently
+      // hidden. Every new day starts fresh: a dismiss from a previous day
+      // no longer applies, regardless of whether anything else changed.
+      const isDismissActive = (clientId: string) => {
+        const dismissedAt = dismissedAtMap.get(clientId);
+        if (dismissedAt === undefined) return false;
+        const dismissedDay = new Date(dismissedAt);
+        dismissedDay.setHours(0, 0, 0, 0);
+        return dismissedDay.getTime() === today.getTime();
+      };
 
       // Still needed for the inactive-client safety net below (appointments
       // reference clients that may not be in the active-clients query above).
@@ -450,8 +471,9 @@ export const useAtRiskClients = () => {
       // list, even though it's visible in Today's Appointments already.
       const atRiskClients = (clients || []).map((client: any) => {
         // Manually dismissed — staff already handled this, hide it
-        // regardless of what the automatic rule says.
-        if (dismissedIds.has(client.id)) return null;
+        // regardless of what the automatic rule says, UNLESS a newer plan
+        // has since been saved for them (see isDismissActive above).
+        if (isDismissActive(client.id)) return null;
 
         const status = getClientPlanStatus(client, today);
 
@@ -500,7 +522,7 @@ export const useAtRiskClients = () => {
       const seen = new Set<string>();
       for (const appt of todaysAppointments || []) {
         const c = (appt as any).clients;
-        if (!c || activeClientIds.has(c.id) || seen.has(c.id) || dismissedIds.has(c.id)) continue;
+        if (!c || activeClientIds.has(c.id) || seen.has(c.id) || isDismissActive(c.id)) continue;
         seen.add(c.id);
         atRiskClients.push({
           id: c.id,

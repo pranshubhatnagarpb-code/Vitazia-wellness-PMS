@@ -118,8 +118,11 @@ export const calculateExpiryStatus = (client: ClientWithDietData): ExpiryStatusI
       has_dayGroups: !!plan.ai_plan_data?.dayGroups
     });
 
-    // First check if there's an edited day count in ai_plan_data
-    if (plan.is_ai_generated && plan.ai_plan_data && plan.ai_plan_data.editableDayCount) {
+    // First check if there's an edited day count in ai_plan_data — not
+    // gated on is_ai_generated, since an "Upload PDF" plan (is_ai_generated:
+    // false) still carries editableDayCount as its only source of a real
+    // duration, having no dayGroups/diet_plan_days of its own.
+    if (plan.ai_plan_data && plan.ai_plan_data.editableDayCount) {
       console.log(`Using editableDayCount: ${plan.ai_plan_data.editableDayCount}`);
       return parseInt(plan.ai_plan_data.editableDayCount);
     }
