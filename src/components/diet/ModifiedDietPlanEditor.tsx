@@ -39,8 +39,8 @@ export const ModifiedDietPlanEditor = ({ value, onChange }: Props) => {
 
   const handleParse = () => {
     const result = parseModifiedDietPlanText(rawText);
-    if (result.mealSlots.length === 0) {
-      toast.error('Could not find any meal time-slots (e.g. "Breakfast (8:00-8:30)") in this text.');
+    if (result.mealSlots.length === 0 && result.points.length === 0 && !result.notes.trim()) {
+      toast.error('Could not find any meal time-slots (e.g. "Breakfast (8:00-8:30)"), points, or notes in this text.');
       return;
     }
     onChange({ title: result.title, mealSlots: result.mealSlots, points: result.points, notes: result.notes });

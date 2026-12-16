@@ -320,16 +320,40 @@ export const getClientPlanStatus = (
   client: any,
   today: Date
 ): { daysRemaining: number; color: 'green' | 'yellow' | 'red' | 'black' } | null => {
-  // Drafts aren't in effect yet — a client with only a draft on file counts
-  // as having no plan, and a draft saved ahead of time (e.g. next week's
-  // chart, prepped before the current one expires) must never be picked
-  // over the plan that's actually running right now, since its start date
-  // is later and would otherwise win the "most recent" comparison below.
-  const dietPlans = (client.diet_plans || []).filter((p: any) => p.status !== 'draft');
-  if (dietPlans.length === 0) return null;
+  const allPlans = client.diet_plans || [];
 
-  const currentPlan = dietPlans
-    .sort((a: any, b: any) => getPlanStartDate(b).getTime() - getPlanStartDate(a).getTime())[0];
+  // A plan already scheduled to start today or later — regardless of status,
+  // including a draft prepped ahead of time — means the client is already
+  // covered. This must be picked as the plan to compute daysRemaining from
+  // (giving a real, positive daysRemaining so the caller naturally treats
+  // the client as "not at risk"), NOT returned as a bare null — null from
+  // this function is reserved for "no plan exists at all" and is rendered
+  // by the caller as a "No plan on file" pending-list entry, so returning
+  // it here for "has an upcoming plan" would paradoxically show the client
+  // as missing a plan instead of excluding them.
+  const upcomingPlans = allPlans.filter((p: any) => {
+    const start = getPlanStartDate(p);
+    start.setHours(0, 0, 0, 0);
+    return start.getTime() >= today.getTime();
+  });
+
+  let currentPlan: any = null;
+  if (upcomingPlans.length > 0) {
+    // Soonest upcoming plan is the one that actually matters.
+    currentPlan = upcomingPlans
+      .sort((a: any, b: any) => getPlanStartDate(a).getTime() - getPlanStartDate(b).getTime())[0];
+  } else {
+    // Drafts aren't in effect yet — a client with only a past-dated draft on
+    // file (and no upcoming plan, per the check above) counts as having no
+    // plan, and a draft saved ahead of time must never be picked over the
+    // plan that's actually running right now, since its start date is later
+    // and would otherwise win the "most recent" comparison below.
+    const dietPlans = allPlans.filter((p: any) => p.status !== 'draft');
+    if (dietPlans.length === 0) return null;
+
+    currentPlan = dietPlans
+      .sort((a: any, b: any) => getPlanStartDate(b).getTime() - getPlanStartDate(a).getTime())[0];
+  }
   if (!currentPlan) return null;
 
   const actualPlanDuration = getPlanDayCount(currentPlan) || 7;
@@ -467,11 +491,16 @@ export const useAtRiskClients = () => {
       // Safety net: a client with a meeting today who, for some reason,
       // wasn't in the active-clients query above (e.g. flagged inactive)
       // still gets surfaced, sourced straight from the appointment join.
-      const includedIds = new Set(atRiskClients.map((c) => c.id));
+      // This must check every client the active-clients query actually
+      // returned — not just the ones that ended up in atRiskClients — or
+      // an active client correctly excluded above (valid/upcoming plan)
+      // gets re-added here just for having a meeting today, defeating the
+      // "excluded even if there's a meeting today" rule a few lines up.
+      const activeClientIds = new Set((clients || []).map((c: any) => c.id));
       const seen = new Set<string>();
       for (const appt of todaysAppointments || []) {
         const c = (appt as any).clients;
-        if (!c || includedIds.has(c.id) || seen.has(c.id) || dismissedIds.has(c.id)) continue;
+        if (!c || activeClientIds.has(c.id) || seen.has(c.id) || dismissedIds.has(c.id)) continue;
         seen.add(c.id);
         atRiskClients.push({
           id: c.id,
