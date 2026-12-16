@@ -1105,6 +1105,34 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
     setGeneratedPlan(updated);
   };
 
+  // Add a new day (column) to the plan, e.g. to extend a template beyond its original length
+  const addDayGroup = () => {
+    if (!generatedPlan) return;
+    pushHistory();
+    const updated = { ...generatedPlan };
+    const sourceMeals = updated.dayGroups[0]?.meals || [];
+    const newDay: DayGroup = {
+      label: `Day ${updated.dayGroups.length + 1}`,
+      dates: '',
+      meals: sourceMeals.map((m) => ({
+        period: m.period,
+        time: m.time,
+        foodPlan: '',
+        alternative: '',
+        notes: '',
+        isManuallyAdded: false,
+      })),
+    };
+    updated.dayGroups = [...updated.dayGroups, newDay];
+    setGeneratedPlan(updated);
+
+    // Keep the Duration summary in sync unless the user already overrode it
+    if (!userManuallySetDayCount) {
+      debugSetEditableDayCount(String(updated.dayGroups.length));
+    }
+    toast.success(`${newDay.label} added`);
+  };
+
   // Remove an entire day (column) from the plan
   const removeDayGroup = (dayIdx: number) => {
     if (!generatedPlan) return;
@@ -3266,13 +3294,24 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                           </div>
                         </th>
                       ))}
+                      <th className="text-center p-2 font-semibold text-xs w-[6%]">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-6 w-6 text-warning-foreground hover:bg-warning-foreground/10"
+                          onClick={addDayGroup}
+                          title="Add another day"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </Button>
+                      </th>
                       <th className="text-left p-2 font-semibold text-xs w-[8%] sticky right-0 bg-warning">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
                     {/* Add meal row before the first meal time */}
                     <tr className="bg-primary/5">
-                      <td colSpan={generatedPlan.dayGroups.length + 2} className="p-1 text-center">
+                      <td colSpan={generatedPlan.dayGroups.length + 3} className="p-1 text-center">
                         <Button
                           size="sm"
                           variant="ghost"
@@ -3403,11 +3442,12 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                               </td>
                             );
                           })}
+                          <td className="p-2" />
                           <td className="p-2 sticky right-0 bg-card">
                             <div className="flex gap-1">
-                              <Button 
-                                size="icon" 
-                                variant="ghost" 
+                              <Button
+                                size="icon"
+                                variant="ghost"
                                 className="h-6 w-6 text-red-600 hover:text-red-700 hover:bg-red-100"
                                 onClick={() => removeMealRow(mealTimeIdx)}
                                 title="Remove meal time"
@@ -3428,7 +3468,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                         </tr>
                         {/* Add meal row between existing meals */}
                         <tr className="bg-primary/5">
-                          <td colSpan={generatedPlan.dayGroups.length + 2} className="p-1 text-center">
+                          <td colSpan={generatedPlan.dayGroups.length + 3} className="p-1 text-center">
                             <Button 
                               size="sm" 
                               variant="ghost" 
