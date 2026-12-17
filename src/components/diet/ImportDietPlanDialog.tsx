@@ -122,6 +122,7 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
   const [clientId, setClientId] = useState('');
   const [startDate, setStartDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [weekNumber, setWeekNumber] = useState('');
+  const [planNameInput, setPlanNameInput] = useState('');
   const [fileName, setFileName] = useState('');
   const [periods, setPeriods] = useState<{ period: string; time: string }[]>([]);
   const [rows, setRows] = useState<ParsedRow[]>([]);
@@ -134,11 +135,13 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
   const [pdfImporting, setPdfImporting] = useState(false);
 
   const [modifiedValue, setModifiedValue] = useState<ModifiedPlanValue>(EMPTY_MODIFIED_PLAN_VALUE);
+  const [modifiedDayCount, setModifiedDayCount] = useState('');
 
   const reset = () => {
     setClientId('');
     setStartDate(format(new Date(), 'yyyy-MM-dd'));
     setWeekNumber('');
+    setPlanNameInput('');
     setFileName('');
     setPeriods([]);
     setRows([]);
@@ -147,6 +150,7 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
     setPdfDayCount('');
     setPublishPdf(true);
     setModifiedValue(EMPTY_MODIFIED_PLAN_VALUE);
+    setModifiedDayCount('');
   };
 
   const handleOpenChange = (o: boolean) => {
@@ -231,7 +235,7 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
         })),
       }));
 
-      const planName = `Diet Chart ${resolvedWeekNumber}`;
+      const planName = planNameInput.trim() || `Diet Chart ${resolvedWeekNumber}`;
 
       const aiPlanData = {
         planName,
@@ -285,6 +289,11 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
       toast.error('No meal time-slots or notes to import');
       return;
     }
+    const resolvedModifiedDayCount = parseInt(modifiedDayCount, 10);
+    if (!Number.isFinite(resolvedModifiedDayCount) || resolvedModifiedDayCount <= 0) {
+      toast.error('Enter how many days this plan covers');
+      return;
+    }
 
     const client = clients.find((c) => c.id === clientId);
     try {
@@ -292,6 +301,8 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
         client_id: clientId,
         start_date: startDate,
         week_number: weekNumber ? parseInt(weekNumber, 10) : undefined,
+        plan_name: planNameInput,
+        day_count: resolvedModifiedDayCount,
         title: modifiedValue.title,
         mealSlots: modifiedValue.mealSlots,
         points: modifiedValue.points,
@@ -344,7 +355,7 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
         .from('diet_plans')
         .insert({
           client_id: clientId,
-          plan_name: `Diet Chart ${resolvedWeekNumber}`,
+          plan_name: planNameInput.trim() || `Diet Chart ${resolvedWeekNumber}`,
           week_number: resolvedWeekNumber,
           status: 'approved',
           is_ai_generated: false,
@@ -444,7 +455,15 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
               parsed into the same editable plan format the rest of the app uses.
             </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="space-y-2">
+                <Label>Plan Name (optional)</Label>
+                <Input
+                  value={planNameInput}
+                  onChange={(e) => setPlanNameInput(e.target.value)}
+                  placeholder="Auto (Diet Chart N)"
+                />
+              </div>
               <div className="space-y-2">
                 <Label>Start Date</Label>
                 <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
@@ -527,7 +546,15 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
               plan format — both formats are supported side by side.
             </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+              <div className="space-y-2">
+                <Label>Plan Name (optional)</Label>
+                <Input
+                  value={planNameInput}
+                  onChange={(e) => setPlanNameInput(e.target.value)}
+                  placeholder="Auto (Diet Chart N)"
+                />
+              </div>
               <div className="space-y-2">
                 <Label>Start Date</Label>
                 <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
@@ -542,13 +569,23 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
                   placeholder="Auto"
                 />
               </div>
+              <div className="space-y-2">
+                <Label>Number of Days *</Label>
+                <Input
+                  type="number"
+                  min="1"
+                  value={modifiedDayCount}
+                  onChange={(e) => setModifiedDayCount(e.target.value)}
+                  placeholder="e.g., 7"
+                />
+              </div>
             </div>
 
             <ModifiedDietPlanEditor value={modifiedValue} onChange={setModifiedValue} />
 
             <DialogFooter>
               <Button variant="ghost" onClick={() => handleOpenChange(false)} disabled={createModifiedPlan.isPending}>Cancel</Button>
-              <Button onClick={handleImportModified} disabled={createModifiedPlan.isPending || (modifiedValue.mealSlots.length === 0 && modifiedValue.points.length === 0 && !modifiedValue.notes.trim()) || !clientId}>
+              <Button onClick={handleImportModified} disabled={createModifiedPlan.isPending || (modifiedValue.mealSlots.length === 0 && modifiedValue.points.length === 0 && !modifiedValue.notes.trim()) || !clientId || !modifiedDayCount}>
                 {createModifiedPlan.isPending ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Importing...</> : 'Import Modified Plan'}
               </Button>
             </DialogFooter>
@@ -561,7 +598,15 @@ export const ImportDietPlanDialog = ({ trigger }: Props) => {
               there like any other chart) and is what the client's portal app shows under their diet plan.
             </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+              <div className="space-y-2">
+                <Label>Plan Name (optional)</Label>
+                <Input
+                  value={planNameInput}
+                  onChange={(e) => setPlanNameInput(e.target.value)}
+                  placeholder="Auto (Diet Chart N)"
+                />
+              </div>
               <div className="space-y-2">
                 <Label>Start Date</Label>
                 <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />

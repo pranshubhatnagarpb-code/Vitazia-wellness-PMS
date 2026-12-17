@@ -4,10 +4,10 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Eye, Trash2, Download, Search, Calendar, User, Copy, Loader2, Edit, Globe, EyeOff } from 'lucide-react';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Eye, Trash2, Download, Search, Calendar, User, Copy, Loader2, Edit, Globe, EyeOff, Pencil } from 'lucide-react';
 import { openDietPlanForPrint, buildDietPlanPreviewHtml } from '@/lib/dietPlanPdf';
-import { useSavedDietPlans, useDeleteDietPlan } from '@/hooks/useDietPlans';
+import { useSavedDietPlans, useDeleteDietPlan, useRenameDietPlan } from '@/hooks/useDietPlans';
 import { usePublishDietPlan, useUnpublishDietPlan, getDietPlanFileSignedUrl } from '@/hooks/useDietPlanFiles';
 import { supabase } from '@/integrations/supabase/client';
 import { format } from 'date-fns';
@@ -21,6 +21,7 @@ import { EditUploadedDietPlanDialog } from './EditUploadedDietPlanDialog';
 const SavedDietPlans = () => {
   const { data: plans = [], isLoading, refetch } = useSavedDietPlans();
   const deletePlan = useDeleteDietPlan();
+  const renamePlan = useRenameDietPlan();
   const publishPlan = usePublishDietPlan();
   const unpublishPlan = useUnpublishDietPlan();
   const [search, setSearch] = useState('');
@@ -31,6 +32,24 @@ const SavedDietPlans = () => {
   const [editPlanData, setEditPlanData] = useState<{ id: string; data: any; source: 'draft' | 'reuse' | 'edit'; clientId?: string } | null>(null);
   const [editModifiedPlan, setEditModifiedPlan] = useState<ModifiedEditPlanData | null>(null);
   const [editUploadedPlan, setEditUploadedPlan] = useState<{ plan: any; source: 'edit' | 'reuse' } | null>(null);
+  const [renamingPlan, setRenamingPlan] = useState<{ id: string; name: string } | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+
+  const handleStartRename = (plan: any) => {
+    setRenamingPlan({ id: plan.id, name: plan.plan_name || '' });
+    setRenameValue(plan.plan_name || '');
+  };
+
+  const handleConfirmRename = async () => {
+    if (!renamingPlan) return;
+    const trimmed = renameValue.trim();
+    if (!trimmed) {
+      toast.error('Plan name cannot be empty');
+      return;
+    }
+    await renamePlan.mutateAsync({ planId: renamingPlan.id, planName: trimmed });
+    setRenamingPlan(null);
+  };
 
   
   // Calculate week number based on client's diet chart count
@@ -141,12 +160,14 @@ const SavedDietPlans = () => {
       client_id: plan.client_id,
       clientName: plan.clients?.name || 'Unknown',
       source,
+      planName: plan.plan_name || '',
       title: ai.modifiedTitle || '',
       mealSlots: ai.modifiedMealSlots || [],
       points: ai.modifiedPoints || [],
       notes: ai.modifiedNotes || '',
       startDate: ai.editableStartDate || ai.startDate || plan.start_date || new Date().toISOString(),
       weekNumber: ai.editableWeekNumber ? parseInt(ai.editableWeekNumber, 10) : (plan.week_number || undefined),
+      dayCount: ai.editableDayCount ? parseInt(ai.editableDayCount, 10) : undefined,
     });
   };
 
@@ -168,6 +189,7 @@ const SavedDietPlans = () => {
       data: {
         ...plan.ai_plan_data,
         clientId: plan.client_id, // Add client ID to the plan data
+        dbPlanName: plan.plan_name, // Current saved name, so the Plan Name field restores correctly
       },
       // Drafts get the draft save/approve flow; an already-approved plan
       // gets edited and saved in place rather than being duplicated.
@@ -306,6 +328,15 @@ const SavedDietPlans = () => {
                 <div className="space-y-1">
                   <div className="flex items-center gap-3 flex-wrap">
                     <h3 className="font-semibold text-foreground text-lg">{plan.plan_name}</h3>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-6 w-6 text-muted-foreground hover:text-primary"
+                      onClick={() => handleStartRename(plan)}
+                      title="Rename plan"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
                     <Badge variant={plan.status === 'approved' ? 'default' : 'secondary'}>
                       {plan.status === 'approved' ? 'Completed' : plan.status}
                     </Badge>
@@ -318,7 +349,11 @@ const SavedDietPlans = () => {
                         <EyeOff className="h-3 w-3" /> Not published
                       </Badge>
                     )}
-                    {plan.is_ai_generated && (
+                    {/* is_ai_generated just means "has a structured ai_plan_data blob" — it's
+                        true for manually-built, templated, and Modified plans too, not only
+                        ones actually produced by the AI generator. ai_plan_data.aiGenerated is
+                        the real marker, set only when content came back from generate-diet-plan. */}
+                    {plan.is_ai_generated && plan.ai_plan_data?.aiGenerated && (
                       <Badge variant="outline" className="border-primary text-primary">AI Generated</Badge>
                     )}
                     {plan.ai_plan_data?.planFormat === 'modified' && (
@@ -328,7 +363,7 @@ const SavedDietPlans = () => {
                   <div className="flex items-center gap-4 text-sm text-muted-foreground flex-wrap">
                     <span className="flex items-center gap-1"><User className="h-3.5 w-3.5" /> {plan.clients?.name || 'Unknown'}</span>
                     <span className="flex items-center gap-1"><Calendar className="h-3.5 w-3.5" /> Start: {format(getStartDate(plan), 'dd MMM yyyy')}</span>
-                    {plan.ai_plan_data?.planFormat !== 'modified' && <span>{getDayCount(plan)} days</span>}
+                    <span>{getDayCount(plan)} days</span>
                     <span>Week {getWeekNumber(plan.client_id, plan.id, plan)}</span>
                     <span className="flex items-center gap-1 text-xs">Created: {format(new Date(plan.created_at), 'dd MMM yyyy')}</span>
                   </div>
@@ -489,6 +524,30 @@ const SavedDietPlans = () => {
           }}
         />
       )}
+
+      {/* Rename dialog — works the same for every plan type, since plan_name
+          is a plain column shared by all of them. */}
+      <Dialog open={!!renamingPlan} onOpenChange={(open) => { if (!open) setRenamingPlan(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Rename Plan</DialogTitle>
+          </DialogHeader>
+          <Input
+            value={renameValue}
+            onChange={(e) => setRenameValue(e.target.value)}
+            placeholder="Plan name"
+            autoFocus
+            onKeyDown={(e) => { if (e.key === 'Enter') handleConfirmRename(); }}
+          />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRenamingPlan(null)}>Cancel</Button>
+            <Button onClick={handleConfirmRename} disabled={renamePlan.isPending}>
+              {renamePlan.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
+              Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

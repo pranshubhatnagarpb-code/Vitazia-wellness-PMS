@@ -13,16 +13,15 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
-import { Sparkles, Download, Loader2, Pencil, Check, X, CheckCircle2, Plus, Trash2, Save, CalendarIcon, BookTemplate, RefreshCw, Copy, Calendar as CalendarDays, Hash, Clock, ChevronsUpDown, Undo2, Search } from 'lucide-react';
+import { Sparkles, Download, Loader2, Pencil, Check, X, CheckCircle2, Plus, Trash2, Save, CalendarIcon, BookTemplate, RefreshCw, Copy, Calendar as CalendarDays, Hash, Clock, ChevronsUpDown, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
-import { fetchAffiliateProductsForPlan, buildMealTimeGridHtml, parseModifiedDietPlanText } from '@/lib/dietPlanPdf';
+import { fetchAffiliateProductsForPlan, buildMealTimeGridHtml } from '@/lib/dietPlanPdf';
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { Client } from '@/hooks/useClients';
 import { cn } from '@/lib/utils';
-import { useDietChartTemplates, useCreateTemplate, type DietChartTemplate, type TemplateDay, type TemplateMeal } from '@/hooks/useDietChartTemplates';
+import { useCreateTemplate, type TemplateDay } from '@/hooks/useDietChartTemplates';
 import { format, addDays, startOfWeek } from 'date-fns';
-import { EditModifiedDietPlanDialog, type ModifiedEditPlanData } from './EditModifiedDietPlanDialog';
 
 // Formats a meal column's period + time for display, without repeating the
 // same value twice — a meal missing a real `period` (e.g. a plan built from
@@ -91,6 +90,12 @@ interface DietPlan {
   editableStartDate?: string;
   editableWeekNumber?: string;
   editableDayCount?: string;
+  // True only when this content came back from the generate-diet-plan AI
+  // call — distinct from is_ai_generated on the diet_plans row, which is
+  // true for manually-built/templated/reused plans too (it really just
+  // means "has a structured ai_plan_data blob"). Carried through as-is by
+  // every save/edit/reuse path since they all spread ...generatedPlan.
+  aiGenerated?: boolean;
 }
 
 interface Props {
@@ -279,20 +284,7 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
       console.log('Cleared editableDayCount - no dates in diet chart');
     }
   };
-  const [showReuseOptions, setShowReuseOptions] = useState(false);
-  const [reuseSourceClientId, setReuseSourceClientId] = useState('');
-  const [availablePlans, setAvailablePlans] = useState<any[]>([]);
-  const [selectedReusePlan, setSelectedReusePlan] = useState<any>(null);
-  const [loadingPlans, setLoadingPlans] = useState(false);
-  // Modified-format plans have no dayGroups, so reusing one can't go through
-  // this component's tabular editing flow below — it's routed into the same
-  // EditModifiedDietPlanDialog used for Edit & Reuse from Saved Diet Plans,
-  // targeted at the currently selected client instead of the source plan's.
-  const [reuseModifiedPlanData, setReuseModifiedPlanData] = useState<ModifiedEditPlanData | null>(null);
   const [supplements, setSupplements] = useState('');
-  const [showTemplateOptions, setShowTemplateOptions] = useState(false);
-  const [templateSearch, setTemplateSearch] = useState('');
-  const [selectedTemplate, setSelectedTemplate] = useState<DietChartTemplate | null>(null);
   const [customTitle, setCustomTitle] = useState(''); // Add custom title state
   const [editableStartDate, setEditableStartDate] = useState<string>('');
   const [editableWeekNumber, setEditableWeekNumber] = useState<string>('');
@@ -307,12 +299,6 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
   const [hasInitializedEditableStates, setHasInitializedEditableStates] = useState(false);
   const [userManuallySetStartDate, setUserManuallySetStartDate] = useState(false);
   const [userManuallySetDayCount, setUserManuallySetDayCount] = useState(false);
-  const { data: allTemplates = [], isLoading: loadingTemplates } = useDietChartTemplates();
-  // This editor only ever builds a day/meal grid (dayGroups always assumed
-  // non-empty below), so a "Modified" template (template_data: []) can't be
-  // loaded into it directly — useTemplate() below routes those into the same
-  // EditModifiedDietPlanDialog used for Edit & Reuse instead of crashing.
-  const templates = allTemplates;
   const [showDaySyncDialog, setShowDaySyncDialog] = useState(false);
   const [sourceDayIndex, setSourceDayIndex] = useState<number | null>(null);
   const [targetDayIndex, setTargetDayIndex] = useState<string>('all');
@@ -388,13 +374,12 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
     return `Diet Chart ${getEffectiveWeekNumber()}`;
   };
 
-  // Generate full plan name with custom title if provided
+  // Full plan name — customTitle is a direct override (the "Plan Name" field)
+  // rather than a suffix, so staff can name a plan anything instead of being
+  // stuck with "Diet Chart N - ...". Falls back to the auto-generated label
+  // when left blank.
   const getFullPlanName = () => {
-    const baseName = getDietChartLabel();
-    if (customTitle.trim()) {
-      return `${baseName} - ${customTitle.trim()}`;
-    }
-    return baseName;
+    return customTitle.trim() || getDietChartLabel();
   };
 
   // Undo support: every mutator below calls pushHistory() with the plan as
@@ -492,6 +477,16 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
       setIsEditMode(true);
       setEditSource(editModeData.source);
       setIsOpen(true);
+
+      // Restore the Plan Name field from the plan's current saved name so
+      // editing doesn't silently reset it back to the bare default — but
+      // only if it was actually customized; a still-default "Diet Chart N"
+      // (or a draft's "... (Draft)" suffix) should keep tracking the live
+      // auto-generated label instead of freezing to a stale copy of it.
+      const dbPlanName: string | undefined = (editModeData.data as any)?.dbPlanName;
+      const strippedName = dbPlanName?.replace(/\s*\(Draft\)$/, '');
+      const isDefaultName = !strippedName || /^Diet Chart \d+$/.test(strippedName);
+      setCustomTitle(isDefaultName ? '' : strippedName);
       
       // Set the client using the clientId from editModeData
       const clientId = editModeData.clientId || editModeData.data.clientId;
@@ -800,7 +795,8 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
       // Add startDate to the plan data
       const planWithStartDate = {
         ...data.dietPlan,
-        startDate: startDateString
+        startDate: startDateString,
+        aiGenerated: true,
       };
       
       setGeneratedPlan(planWithStartDate);
@@ -813,58 +809,6 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
     } finally {
       setIsGenerating(false);
     }
-  };
-
-  // Convert template data to diet plan format
-  const convertTemplateToDietPlan = (template: DietChartTemplate): DietPlan => {
-    const dayGroups = template.template_data.map((templateDay, index) => {
-      // Convert template meals to diet plan meals
-      const meals: MealItem[] = templateDay.meals.map((templateMeal: TemplateMeal) => ({
-        // Templates saved before `period` existed have only `time` — fall
-        // back to showing that once (period = time, time cleared) rather
-        // than duplicating it into both fields, which rendered as
-        // "06:00 AM - 06:00 AM" wherever period/time get concatenated.
-        period: templateMeal.period || templateMeal.time || '',
-        time: templateMeal.period ? (templateMeal.time || '') : '',
-        foodPlan: templateMeal.meal || '',
-        alternative: templateMeal.alternatives || '',
-        notes: templateMeal.notes || '',
-        isManuallyAdded: false
-      }));
-
-      return {
-        label: templateDay.day,
-        dates: '', // Will be populated when dates are selected
-        meals
-      };
-    });
-
-    return {
-      planName: template.name,
-      // Deliberately not template.description here — that field holds the
-      // template's own metadata (e.g. "Imported from ... (tab: ...)"),
-      // which isn't something a client should see on their diet plan.
-      introMessage: '',
-      affirmations: [],
-      dayGroups,
-      servingSize: '',
-      oilGuidelines: { 
-        cooking: { groupA: [], groupB: [] }, 
-        raw: [],
-        deepFrying: [],
-        note: ''
-      },
-      importantNotes: [],
-      disclaimer: '',
-      skinCareTips: '',
-      hairCareTips: '',
-      // Text-based (Word-imported) templates have no day/meal grid — their
-      // content lives in template.instructions instead, so surface it here
-      // rather than silently dropping it when the template is applied.
-      healthNotes: template.instructions || '',
-      supplements: '',
-      weeklyGroceryList: []
-    };
   };
 
   // Convert diet plan to template format
@@ -908,40 +852,6 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
       console.error('Error saving template:', error);
       toast.error('Failed to save template');
     }
-  };
-
-  // Use template function
-  const useTemplate = (template: DietChartTemplate) => {
-    if (template.template_data.length === 0) {
-      if (!selectedClientId || !selectedClient) {
-        toast.error('Select a client to use this template for first.');
-        return;
-      }
-      const parsed = parseModifiedDietPlanText(template.instructions || '');
-      setReuseModifiedPlanData({
-        id: template.id,
-        client_id: selectedClientId,
-        clientName: selectedClient.name,
-        source: 'reuse',
-        title: parsed.title,
-        mealSlots: parsed.mealSlots,
-        points: parsed.points,
-        notes: parsed.notes,
-        startDate: new Date().toISOString().slice(0, 10),
-        weekNumber: undefined,
-      });
-      setShowTemplateOptions(false);
-      setTemplateSearch('');
-      return;
-    }
-
-    const dietPlan = convertTemplateToDietPlan(template);
-    setGeneratedPlan(dietPlan);
-    setPlanHistory([]);
-    setHasGeneratedPlan(true);
-    setShowTemplateOptions(false);
-    setTemplateSearch('');
-    toast.success('Template loaded successfully!');
   };
 
   // Approve and save the plan
@@ -1252,92 +1162,6 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
     setImportantNotesValue('');
   };
 
-  // Fetch available diet plans from other clients for reuse
-  const fetchAvailablePlans = async (sourceClientId: string) => {
-    if (!sourceClientId) {
-      setAvailablePlans([]);
-      return;
-    }
-
-    setLoadingPlans(true);
-    try {
-      // 'approved' only covers a plan in the brief window after approval
-      // and before publishing — usePublishDietPlan flips status to 'active'
-      // on publish, which is the normal end state for any real, finished
-      // plan. Filtering on 'approved' alone meant this list came back empty
-      // for virtually every client once their plans were actually published.
-      // loadPlanForReuse() below only knows how to work with the structured
-      // ai_plan_data shape, so exclude raw-file-import/manual-grid plans
-      // (is_ai_generated: false, no ai_plan_data) — picking one of those
-      // here would crash on planData.planName being undefined.
-      const { data, error } = await supabase
-        .from('diet_plans')
-        .select('*')
-        .eq('client_id', sourceClientId)
-        .in('status', ['approved', 'active'])
-        .not('ai_plan_data', 'is', null)
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-      setAvailablePlans(data || []);
-    } catch (error: any) {
-      console.error('Error fetching plans:', error);
-      toast.error('Failed to fetch diet plans');
-      setAvailablePlans([]);
-    } finally {
-      setLoadingPlans(false);
-    }
-  };
-
-  // Handle reuse source client change
-  const handleReuseSourceClientChange = (clientId: string) => {
-    setReuseSourceClientId(clientId);
-    setSelectedReusePlan(null);
-    fetchAvailablePlans(clientId);
-  };
-
-  // Load selected diet plan for reuse
-  const loadPlanForReuse = (plan: any) => {
-    const planData = plan.ai_plan_data;
-
-    if (planData?.planFormat === 'modified') {
-      if (!selectedClientId || !selectedClient) {
-        toast.error('Select a client to reuse this plan for first.');
-        return;
-      }
-      setReuseModifiedPlanData({
-        id: plan.id,
-        client_id: selectedClientId,
-        clientName: selectedClient.name,
-        source: 'reuse',
-        title: planData.modifiedTitle || 'MODIFIED DIET PLAN',
-        mealSlots: planData.modifiedMealSlots || [],
-        points: planData.modifiedPoints || [],
-        notes: planData.modifiedNotes || '',
-        startDate: planData.startDate || new Date().toISOString().slice(0, 10),
-        weekNumber: undefined,
-      });
-      setShowReuseOptions(false);
-      return;
-    }
-
-    setSelectedReusePlan(plan);
-
-    // Update plan name to reflect new client
-    const sourcePlanName = planData.planName || plan.plan_name || 'Diet Plan';
-    const updatedPlan = {
-      ...planData,
-      planName: sourcePlanName.replace(/for\s+.+$/, `for ${selectedClient?.name || 'Client'}`),
-    };
-
-    setGeneratedPlan(updatedPlan);
-    setPlanHistory([]);
-    setHasGeneratedPlan(true);
-    setShowReuseOptions(false);
-    setEditSource('reuse');
-    toast.success(`Loaded plan from ${plan.plan_name} for editing`);
-  };
-
   // Save plan as draft
   const saveAsDraft = async () => {
     if (!generatedPlan || !selectedClient) return;
@@ -1619,8 +1443,10 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
 
   // Save changes to an already-approved plan in place — unlike "Edit & Reuse"
   // (saveReusedPlan), this updates the existing row rather than inserting a
-  // new one, and unlike updateEditedPlan (drafts) it also keeps plan_name /
-  // custom_title / week_number / start_date in sync with whatever was edited.
+  // new one. plan_name/custom_title are safe to write here because the
+  // editModeData effect above restores customTitle from the plan's current
+  // saved name (dbPlanName) before this runs — so getFullPlanName() reflects
+  // whatever's actually in the Plan Name field, not a blank default.
   const updateExistingPlan = async () => {
     if (!generatedPlan || !editingPlanId || !selectedClient) return;
 
@@ -1639,8 +1465,8 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
         .from('diet_plans')
         .update({
           plan_name: getFullPlanName(),
-          week_number: getEffectiveWeekNumber(),
           custom_title: customTitle.trim() || null,
+          week_number: getEffectiveWeekNumber(),
           ai_plan_data: updatedPlanData as any,
           updated_at: new Date().toISOString(),
           start_date: finalStartDate,
@@ -2120,192 +1946,6 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
         </div>
       )}
 
-      {/* Reuse Diet Plan Dialog */}
-      {showReuseOptions && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg p-6 max-w-2xl mx-4 max-h-[80vh] overflow-y-auto">
-            <h3 className="text-lg font-semibold mb-4">Reuse Diet Plan from Another Client</h3>
-            
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label>Select Source Client *</Label>
-                <Select value={reuseSourceClientId} onValueChange={handleReuseSourceClientChange}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Choose a client to copy diet plan from" />
-                  </SelectTrigger>
-                  <SelectContent className="bg-popover z-50">
-                    {clients.length === 0 ? (
-                      <div className="px-4 py-3 text-sm text-muted-foreground">No clients available</div>
-                    ) : (
-                      clients.map((client) => (
-                        <SelectItem key={client.id} value={client.id}>{client.name}</SelectItem>
-                      ))
-                    )}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {loadingPlans && (
-                <div className="flex items-center justify-center py-4">
-                  <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                  Loading diet plans...
-                </div>
-              )}
-
-              {!loadingPlans && availablePlans.length > 0 && (
-                <div className="space-y-2">
-                  <Label>Available Diet Plans</Label>
-                  <div className="border rounded-lg max-h-60 overflow-y-auto">
-                    {availablePlans.map((plan) => (
-                      <div
-                        key={plan.id}
-                        className="p-3 border-b hover:bg-muted/50 cursor-pointer last:border-b-0"
-                        onClick={() => loadPlanForReuse(plan)}
-                      >
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <h4 className="font-medium text-sm">{plan.plan_name}</h4>
-                            <p className="text-xs text-muted-foreground">
-                              Created: {new Date(plan.created_at).toLocaleDateString()}
-                            </p>
-                          </div>
-                          <Button size="sm" variant="outline">
-                            <Plus className="h-3 w-3 mr-1" />
-                            Use This Plan
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {!loadingPlans && reuseSourceClientId && availablePlans.length === 0 && (
-                <div className="text-center py-4 text-muted-foreground">
-                  No approved diet plans found for this client
-                </div>
-              )}
-            </div>
-
-            <div className="flex gap-3 justify-end mt-6">
-              <Button 
-                variant="outline" 
-                onClick={() => {
-                  setShowReuseOptions(false);
-                  setReuseSourceClientId('');
-                  setAvailablePlans([]);
-                  setSelectedReusePlan(null);
-                }}
-              >
-                Cancel
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Template Selection Dialog */}
-      {showTemplateOptions && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg p-6 max-w-2xl mx-4 max-h-[80vh] overflow-y-auto">
-            <h3 className="text-lg font-semibold mb-4">Choose Diet Chart Template</h3>
-
-            <div className="space-y-4">
-              {!loadingTemplates && templates.length > 0 && (
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    placeholder="Search templates by name, category, or description..."
-                    value={templateSearch}
-                    onChange={(e) => setTemplateSearch(e.target.value)}
-                    className="pl-9"
-                    autoFocus
-                  />
-                </div>
-              )}
-
-              {loadingTemplates && (
-                <div className="flex items-center justify-center py-4">
-                  <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                  Loading templates...
-                </div>
-              )}
-
-              {!loadingTemplates && templates.length === 0 && (
-                <div className="text-center py-4 text-muted-foreground">
-                  No diet chart templates found. Create templates first to use them here.
-                </div>
-              )}
-
-              {!loadingTemplates && templates.length > 0 && (() => {
-                const filteredTemplates = templates.filter((t) => {
-                  if (!templateSearch.trim()) return true;
-                  const q = templateSearch.toLowerCase();
-                  return t.name.toLowerCase().includes(q)
-                    || t.category.toLowerCase().includes(q)
-                    || (t.description?.toLowerCase().includes(q) ?? false);
-                });
-                return (
-                <div className="space-y-2">
-                  <Label>
-                    Available Templates
-                    {templateSearch.trim() && ` (${filteredTemplates.length} match${filteredTemplates.length === 1 ? '' : 'es'})`}
-                  </Label>
-                  <div className="border rounded-lg max-h-60 overflow-y-auto">
-                    {filteredTemplates.length === 0 && (
-                      <div className="p-3 text-sm text-muted-foreground text-center">
-                        No templates match "{templateSearch}"
-                      </div>
-                    )}
-                    {filteredTemplates.map((template) => (
-                      <div
-                        key={template.id}
-                        className="p-3 border-b hover:bg-muted/50 cursor-pointer last:border-b-0"
-                        onClick={() => useTemplate(template)}
-                      >
-                        <div className="flex items-center justify-between">
-                          <div className="flex-1">
-                            <h4 className="font-medium text-sm">{template.name}</h4>
-                            <p className="text-xs text-muted-foreground mb-1">
-                              Category: {template.category}
-                            </p>
-                            {template.description && (
-                              <p className="text-xs text-muted-foreground line-clamp-2">
-                                {template.description}
-                              </p>
-                            )}
-                            <p className="text-xs text-muted-foreground mt-1">
-                              {template.template_data.length === 0 ? 'Modified Diet Plan' : `${template.template_data.length} day(s)`} • Updated: {new Date(template.updated_at).toLocaleDateString()}
-                            </p>
-                          </div>
-                          <Button size="sm" variant="outline" className="ml-3">
-                            <BookTemplate className="h-3 w-3 mr-1" />
-                            Use Template
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-                );
-              })()}
-            </div>
-
-            <div className="flex gap-3 justify-end mt-6">
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setShowTemplateOptions(false);
-                  setSelectedTemplate(null);
-                  setTemplateSearch('');
-                }}
-              >
-                Cancel
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Day Sync Dialog — a real Radix Dialog rather than a hand-rolled
           "fixed" div. Radix dialogs compose correctly when nested (this
@@ -2755,32 +2395,6 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
             </div>
           </div>
 
-          {/* Reuse Diet Plan Option */}
-          <div className="space-y-2">
-            <Button
-              onClick={() => setShowReuseOptions(true)}
-              disabled={!selectedClientId}
-              variant="outline"
-              className="w-full"
-            >
-              <Plus className="h-4 w-4 mr-2" />
-              Reuse Diet Plan from Another Client
-            </Button>
-          </div>
-
-          {/* Use Template Option */}
-          <div className="space-y-2">
-            <Button
-              onClick={() => setShowTemplateOptions(true)}
-              disabled={!selectedClientId}
-              variant="outline"
-              className="w-full"
-            >
-              <BookTemplate className="h-4 w-4 mr-2" />
-              Use Diet Chart Template
-            </Button>
-          </div>
-
           <Button
             onClick={generatePlan}
             disabled={isGenerating || !selectedClientId || !selectedClient?.height || !selectedClient?.weight || !selectedClient?.gender || !selectedClient?.goal}
@@ -2823,16 +2437,14 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
                       </Badge>
                     )}
                     {editSource === 'reuse' && (
-                      <div className="flex items-center gap-2">
-                        <Badge variant="outline" className="border-green-500 text-green-600">
-                          Reusing Plan
-                        </Badge>
-                        {selectedReusePlan && (
-                          <Badge variant="secondary" className="text-xs">
-                            From: {clients.find(c => c.id === selectedReusePlan.client_id)?.name || 'Unknown Client'}
-                          </Badge>
-                        )}
-                      </div>
+                      <Badge variant="outline" className="border-green-500 text-green-600">
+                        Reusing Plan
+                      </Badge>
+                    )}
+                    {editSource === 'template' && (
+                      <Badge variant="outline" className="border-purple-500 text-purple-600">
+                        From Template
+                      </Badge>
                     )}
                   </>
                 )}
@@ -3666,21 +3278,21 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
 
           <p className="text-xs text-muted-foreground">💡 Click on any text with a ✏️ icon to edit it before downloading.</p>
 
-          {/* Custom Title Input */}
+          {/* Plan Name Input */}
           <Card className="p-4 bg-blue-50 dark:bg-blue-950/20 border-blue-200">
             <div className="space-y-2">
               <Label className="text-sm font-medium text-blue-800 dark:text-blue-300">
-                📝 Custom Title (Optional)
+                📝 Plan Name
               </Label>
               <Input
                 value={customTitle}
                 onChange={(e) => setCustomTitle(e.target.value)}
-                placeholder="Add a custom title to easily find this plan (e.g., 'Weight Loss Focus', 'Muscle Gain Plan')"
+                placeholder={getDietChartLabel()}
                 className="text-sm"
                 maxLength={100}
               />
               <p className="text-xs text-muted-foreground">
-                This will be added to the diet chart name: {getFullPlanName()}
+                Will be saved as: {getFullPlanName()}
               </p>
             </div>
           </Card>
@@ -3944,12 +3556,6 @@ export const AIDietPlanGenerator = ({ clients, editModeData, onClose }: Props) =
             </div>
           </Card>
         </div>
-      )}
-      {reuseModifiedPlanData && (
-        <EditModifiedDietPlanDialog
-          data={reuseModifiedPlanData}
-          onClose={() => setReuseModifiedPlanData(null)}
-        />
       )}
     </Card>
   </>

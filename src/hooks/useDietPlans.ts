@@ -85,6 +85,8 @@ interface CreateModifiedDietPlanInput {
   client_id: string;
   start_date: string;
   week_number?: number;
+  plan_name?: string;
+  day_count: number;
   title: string;
   mealSlots: { label: string; time: string; description: string }[];
   points: string[];
@@ -122,7 +124,7 @@ export const useCreateModifiedDietPlan = () => {
         resolvedWeekNumber = (count || 0) + 1;
       }
 
-      const planName = `Diet Chart ${resolvedWeekNumber}`;
+      const planName = input.plan_name?.trim() || `Diet Chart ${resolvedWeekNumber}`;
 
       const aiPlanData = {
         planFormat: 'modified',
@@ -134,6 +136,7 @@ export const useCreateModifiedDietPlan = () => {
         startDate: input.start_date,
         editableStartDate: input.start_date,
         editableWeekNumber: String(resolvedWeekNumber),
+        editableDayCount: String(input.day_count),
       };
 
       const { data: plan, error } = await supabase
@@ -168,6 +171,8 @@ interface UpdateModifiedDietPlanInput {
   plan_id: string;
   start_date: string;
   week_number?: number;
+  plan_name?: string;
+  day_count: number;
   title: string;
   mealSlots: { label: string; time: string; description: string }[];
   points: string[];
@@ -194,7 +199,10 @@ export const useUpdateModifiedDietPlan = () => {
       const weekNumber = input.week_number && Number.isFinite(input.week_number) && input.week_number > 0
         ? input.week_number
         : existing?.week_number;
-      const planName = weekNumber ? `Diet Chart ${weekNumber}` : existing?.plan_name;
+      // The edit dialog's Plan Name field is always pre-filled with the
+      // current name, so whatever it sends is the intended name — fall back
+      // to regenerating from the week number only if it's genuinely empty.
+      const planName = input.plan_name?.trim() || (weekNumber ? `Diet Chart ${weekNumber}` : existing?.plan_name);
 
       const aiPlanData = {
         ...prevData,
@@ -207,6 +215,7 @@ export const useUpdateModifiedDietPlan = () => {
         startDate: input.start_date,
         editableStartDate: input.start_date,
         editableWeekNumber: weekNumber ? String(weekNumber) : prevData.editableWeekNumber,
+        editableDayCount: String(input.day_count),
       };
 
       const { data: plan, error } = await supabase
@@ -258,6 +267,33 @@ export const useSavedDietPlans = () => {
 
       if (error) throw error;
       return data;
+    },
+  });
+};
+
+// Direct plan_name override — works the same for every plan type (AI-generated,
+// manually built, Modified, or Upload PDF) since they all share this one column.
+// Once renamed, the in-place edit flows for each format (updateExistingPlan,
+// useUpdateModifiedDietPlan, EditUploadedDietPlanDialog) preserve this name
+// instead of regenerating "Diet Chart N" on the next save.
+export const useRenameDietPlan = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ planId, planName }: { planId: string; planName: string }) => {
+      const { error } = await supabase
+        .from('diet_plans')
+        .update({ plan_name: planName, updated_at: new Date().toISOString() })
+        .eq('id', planId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['diet_plans'] });
+      queryClient.invalidateQueries({ queryKey: ['clients-with-diet-data'] });
+      toast.success('Plan renamed');
+    },
+    onError: (error: any) => {
+      toast.error('Failed to rename plan', { description: error.message });
     },
   });
 };

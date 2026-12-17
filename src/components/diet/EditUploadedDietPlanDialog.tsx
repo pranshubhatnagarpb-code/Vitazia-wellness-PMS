@@ -33,6 +33,7 @@ export const EditUploadedDietPlanDialog = ({ plan, source, onClose }: Props) => 
 
   const [startDate, setStartDate] = useState((plan.start_date || new Date().toISOString()).slice(0, 10));
   const [weekNumber, setWeekNumber] = useState(plan.week_number ? String(plan.week_number) : '');
+  const [planName, setPlanName] = useState(source === 'edit' ? (plan.plan_name || '') : '');
   const [dayCount, setDayCount] = useState(plan.ai_plan_data?.editableDayCount ? String(plan.ai_plan_data.editableDayCount) : '');
   const [newFile, setNewFile] = useState<File | null>(null);
   const [publish, setPublish] = useState(source === 'edit' ? !!(attachedFile?.is_published ?? plan.is_published) : true);
@@ -82,12 +83,12 @@ export const EditUploadedDietPlanDialog = ({ plan, source, onClose }: Props) => 
     try {
       if (source === 'edit') {
         const resolvedWeek = weekNumber ? parseInt(weekNumber, 10) : plan.week_number;
-        const planName = weekNumber ? `Diet Chart ${resolvedWeek}` : plan.plan_name;
+        const resolvedPlanName = planName.trim() || `Diet Chart ${resolvedWeek}`;
 
         const { error } = await supabase
           .from('diet_plans')
           .update({
-            plan_name: planName,
+            plan_name: resolvedPlanName,
             week_number: resolvedWeek,
             start_date: startDate,
             ai_plan_data: { ...(plan.ai_plan_data || {}), editableDayCount: String(resolvedDayCount) },
@@ -122,13 +123,13 @@ export const EditUploadedDietPlanDialog = ({ plan, source, onClose }: Props) => 
             .eq('client_id', plan.client_id);
           resolvedWeek = (count || 0) + 1;
         }
-        const planName = `Diet Chart ${resolvedWeek}`;
+        const resolvedPlanName = planName.trim() || `Diet Chart ${resolvedWeek}`;
 
         const { data: newPlan, error } = await supabase
           .from('diet_plans')
           .insert({
             client_id: plan.client_id,
-            plan_name: planName,
+            plan_name: resolvedPlanName,
             week_number: resolvedWeek,
             status: 'approved',
             is_ai_generated: false,
@@ -187,11 +188,21 @@ export const EditUploadedDietPlanDialog = ({ plan, source, onClose }: Props) => 
             </div>
           )}
 
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label>Plan Name</Label>
+              <Input
+                value={planName}
+                onChange={(e) => setPlanName(e.target.value)}
+                placeholder="Auto (Diet Chart N)"
+              />
+            </div>
             <div className="space-y-2">
               <Label>Start Date</Label>
               <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
             </div>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>Week Number</Label>
               <Input

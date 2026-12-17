@@ -15,6 +15,8 @@ import { useCreateDietPlan, useCreateModifiedDietPlan } from '@/hooks/useDietPla
 import { useDietChartTemplates } from '@/hooks/useDietChartTemplates';
 import { toast } from 'sonner';
 import { AIDietPlanGenerator } from '@/components/diet/AIDietPlanGenerator';
+import { UseTemplateDialog } from '@/components/diet/UseTemplateDialog';
+import { ReusePlanDialog } from '@/components/diet/ReusePlanDialog';
 import { ImportDietPlanDialog } from '@/components/diet/ImportDietPlanDialog';
 import { MealOptionCombobox } from '@/components/diet/MealOptionCombobox';
 import { ModifiedDietPlanEditor, EMPTY_MODIFIED_PLAN_VALUE, type ModifiedPlanValue } from '@/components/diet/ModifiedDietPlanEditor';
@@ -63,8 +65,10 @@ const DietSection = () => {
   // per plan via the toggle below.
   const [planType, setPlanType] = useState<'tabular' | 'modified'>('tabular');
   const [modifiedClient, setModifiedClient] = useState('');
+  const [modifiedPlanName, setModifiedPlanName] = useState('');
   const [modifiedStartDate, setModifiedStartDate] = useState(new Date().toISOString().split('T')[0]);
   const [modifiedWeekNumber, setModifiedWeekNumber] = useState('');
+  const [modifiedDayCount, setModifiedDayCount] = useState('');
   const [modifiedTemplateId, setModifiedTemplateId] = useState('');
   const [modifiedValue, setModifiedValue] = useState<ModifiedPlanValue>(EMPTY_MODIFIED_PLAN_VALUE);
 
@@ -96,18 +100,27 @@ const DietSection = () => {
       toast.error('Add at least a meal time-slot or some notes');
       return;
     }
+    const dayCount = parseInt(modifiedDayCount, 10);
+    if (!Number.isFinite(dayCount) || dayCount <= 0) {
+      toast.error('Enter how many days this plan covers');
+      return;
+    }
     try {
       await createModifiedPlan.mutateAsync({
         client_id: modifiedClient,
         start_date: modifiedStartDate,
         week_number: modifiedWeekNumber ? parseInt(modifiedWeekNumber, 10) : undefined,
+        plan_name: modifiedPlanName,
+        day_count: dayCount,
         title: modifiedValue.title,
         mealSlots: modifiedValue.mealSlots,
         points: modifiedValue.points,
         notes: modifiedValue.notes,
       });
       setModifiedClient('');
+      setModifiedPlanName('');
       setModifiedWeekNumber('');
+      setModifiedDayCount('');
       setModifiedTemplateId('');
       setModifiedValue(EMPTY_MODIFIED_PLAN_VALUE);
     } catch {
@@ -357,7 +370,7 @@ const DietSection = () => {
 
           {planType === 'modified' ? (
             <Card className="p-6 shadow-card space-y-6">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-5 gap-6">
                 <div className="space-y-2">
                   <Label>Select Client</Label>
                   <Select value={modifiedClient} onValueChange={setModifiedClient}>
@@ -378,6 +391,14 @@ const DietSection = () => {
                   </Select>
                 </div>
                 <div className="space-y-2">
+                  <Label>Plan Name (optional)</Label>
+                  <Input
+                    value={modifiedPlanName}
+                    onChange={(e) => setModifiedPlanName(e.target.value)}
+                    placeholder="Auto (Diet Chart N)"
+                  />
+                </div>
+                <div className="space-y-2">
                   <Label>Start Date</Label>
                   <Input type="date" value={modifiedStartDate} onChange={(e) => setModifiedStartDate(e.target.value)} />
                 </div>
@@ -389,6 +410,16 @@ const DietSection = () => {
                     value={modifiedWeekNumber}
                     onChange={(e) => setModifiedWeekNumber(e.target.value)}
                     placeholder="Auto"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Number of Days *</Label>
+                  <Input
+                    type="number"
+                    min="1"
+                    value={modifiedDayCount}
+                    onChange={(e) => setModifiedDayCount(e.target.value)}
+                    placeholder="e.g., 7"
                   />
                 </div>
               </div>
@@ -412,13 +443,20 @@ const DietSection = () => {
               <ModifiedDietPlanEditor key={modifiedTemplateId || 'blank'} value={modifiedValue} onChange={setModifiedValue} />
 
               <div className="flex justify-end">
-                <Button onClick={saveModifiedPlan} disabled={createModifiedPlan.isPending} className="gradient-primary text-primary-foreground">
+                <Button onClick={saveModifiedPlan} disabled={createModifiedPlan.isPending || !modifiedDayCount} className="gradient-primary text-primary-foreground">
                   {createModifiedPlan.isPending ? 'Saving...' : 'Save Modified Plan'}
                 </Button>
               </div>
             </Card>
           ) : (
             <>
+          {/* Use Template / Reuse Plan — independent entry points, separate
+              from AI generation below. */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+            <UseTemplateDialog clients={clients} />
+            <ReusePlanDialog clients={clients} />
+          </div>
+
           {/* AI Diet Plan Generator */}
           <AIDietPlanGenerator clients={clients} />
 

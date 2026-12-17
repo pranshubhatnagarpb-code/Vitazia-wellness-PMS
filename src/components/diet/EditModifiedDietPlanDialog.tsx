@@ -13,12 +13,14 @@ export interface ModifiedEditPlanData {
   client_id: string;
   clientName: string;
   source: 'edit' | 'reuse';
+  planName?: string;
   title: string;
   mealSlots: { label: string; time: string; description: string }[];
   points: string[];
   notes?: string;
   startDate: string;
   weekNumber?: number;
+  dayCount?: number;
 }
 
 interface Props {
@@ -34,6 +36,8 @@ export const EditModifiedDietPlanDialog = ({ data, onClose }: Props) => {
   const [value, setValue] = useState<ModifiedPlanValue>({ title: data.title, mealSlots: data.mealSlots, points: data.points, notes: data.notes || '' });
   const [startDate, setStartDate] = useState(data.startDate.slice(0, 10));
   const [weekNumber, setWeekNumber] = useState(data.weekNumber ? String(data.weekNumber) : '');
+  const [planName, setPlanName] = useState(data.source === 'edit' ? (data.planName || '') : '');
+  const [dayCount, setDayCount] = useState(data.dayCount ? String(data.dayCount) : '');
 
   const updatePlan = useUpdateModifiedDietPlan();
   const createPlan = useCreateModifiedDietPlan();
@@ -47,12 +51,19 @@ export const EditModifiedDietPlanDialog = ({ data, onClose }: Props) => {
       toast.error('Add at least a meal time-slot or some notes before saving.');
       return;
     }
+    const resolvedDayCount = parseInt(dayCount, 10);
+    if (!Number.isFinite(resolvedDayCount) || resolvedDayCount <= 0) {
+      toast.error('Enter how many days this plan covers');
+      return;
+    }
     try {
       if (data.source === 'edit') {
         await updatePlan.mutateAsync({
           plan_id: data.id,
           start_date: startDate,
           week_number: weekNumber ? parseInt(weekNumber, 10) : undefined,
+          plan_name: planName,
+          day_count: resolvedDayCount,
           title: value.title,
           mealSlots: value.mealSlots,
           points: value.points,
@@ -63,6 +74,8 @@ export const EditModifiedDietPlanDialog = ({ data, onClose }: Props) => {
           client_id: data.client_id,
           start_date: startDate,
           week_number: weekNumber ? parseInt(weekNumber, 10) : undefined,
+          plan_name: planName,
+          day_count: resolvedDayCount,
           title: value.title,
           mealSlots: value.mealSlots,
           points: value.points,
@@ -85,7 +98,15 @@ export const EditModifiedDietPlanDialog = ({ data, onClose }: Props) => {
           <p className="text-sm text-muted-foreground">
             Client: <span className="font-medium text-foreground">{data.clientName}</span>
           </p>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-4 gap-4">
+            <div className="space-y-2">
+              <Label>Plan Name</Label>
+              <Input
+                value={planName}
+                onChange={(e) => setPlanName(e.target.value)}
+                placeholder="Auto (Diet Chart N)"
+              />
+            </div>
             <div className="space-y-2">
               <Label>Start Date</Label>
               <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
@@ -100,12 +121,22 @@ export const EditModifiedDietPlanDialog = ({ data, onClose }: Props) => {
                 placeholder="Auto"
               />
             </div>
+            <div className="space-y-2">
+              <Label>Number of Days *</Label>
+              <Input
+                type="number"
+                min={1}
+                value={dayCount}
+                onChange={(e) => setDayCount(e.target.value)}
+                placeholder="e.g., 7"
+              />
+            </div>
           </div>
           <ModifiedDietPlanEditor value={value} onChange={setValue} />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button onClick={handleSave} disabled={isSaving}>
+          <Button onClick={handleSave} disabled={isSaving || !dayCount}>
             {isSaving && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}
             {data.source === 'edit' ? 'Save Changes' : 'Save as New Plan'}
           </Button>
