@@ -29,7 +29,13 @@ export const UseTemplateDialog = ({ clients }: Props) => {
   const [open, setOpen] = useState(false);
   const [clientId, setClientId] = useState('');
   const [search, setSearch] = useState('');
-  const [loadedTemplate, setLoadedTemplate] = useState<{ template: DietChartTemplate; clientId: string } | null>(null);
+  // Stored as the exact, already-built editModeData prop shape (computed
+  // once, here) rather than the raw template — AIDietPlanGenerator's restore
+  // effect keys off this object's identity, so rebuilding it inline in JSX
+  // on every render (e.g. on a react-query window-focus refetch while this
+  // dialog is open) would re-fire that effect and silently wipe any edits
+  // made since, snapping the plan back to the template's original content.
+  const [loadedTemplate, setLoadedTemplate] = useState<{ id: string; data: any; source: 'template'; clientId: string } | null>(null);
   const [modifiedData, setModifiedData] = useState<ModifiedEditPlanData | null>(null);
 
   const selectedClient = clients.find((c) => c.id === clientId);
@@ -54,7 +60,12 @@ export const UseTemplateDialog = ({ clients }: Props) => {
         weekNumber: undefined,
       });
     } else {
-      setLoadedTemplate({ template, clientId });
+      setLoadedTemplate({
+        id: template.id,
+        data: { ...convertTemplateToDietPlan(template), clientId },
+        source: 'template',
+        clientId,
+      });
     }
     setOpen(false);
     setSearch('');
@@ -185,12 +196,7 @@ export const UseTemplateDialog = ({ clients }: Props) => {
             </DialogHeader>
             <AIDietPlanGenerator
               clients={clients}
-              editModeData={{
-                id: loadedTemplate.template.id,
-                data: { ...convertTemplateToDietPlan(loadedTemplate.template), clientId: loadedTemplate.clientId },
-                source: 'template',
-                clientId: loadedTemplate.clientId,
-              }}
+              editModeData={loadedTemplate}
               onClose={() => {
                 setLoadedTemplate(null);
                 queryClient.invalidateQueries({ queryKey: ['diet_plans'] });

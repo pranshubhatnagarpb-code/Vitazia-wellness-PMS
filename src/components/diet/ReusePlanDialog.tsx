@@ -27,7 +27,13 @@ export const ReusePlanDialog = ({ clients }: Props) => {
   const [sourceClientId, setSourceClientId] = useState('');
   const [availablePlans, setAvailablePlans] = useState<any[]>([]);
   const [loadingPlans, setLoadingPlans] = useState(false);
-  const [loadedPlan, setLoadedPlan] = useState<{ id: string; data: any; targetClientId: string } | null>(null);
+  // Stored as the exact, already-built editModeData prop shape (computed
+  // once, here) rather than rebuilt inline in JSX — AIDietPlanGenerator's
+  // restore effect keys off this object's identity, so a fresh object
+  // literal on every render (e.g. a react-query window-focus refetch while
+  // this dialog is open) would re-fire that effect and silently wipe any
+  // edits made since, snapping the plan back to its original content.
+  const [loadedPlan, setLoadedPlan] = useState<{ id: string; data: any; source: 'reuse'; clientId: string } | null>(null);
   const [modifiedData, setModifiedData] = useState<ModifiedEditPlanData | null>(null);
 
   const targetClient = clients.find((c) => c.id === targetClientId);
@@ -98,7 +104,7 @@ export const ReusePlanDialog = ({ clients }: Props) => {
       planName: sourcePlanName.replace(/for\s+.+$/, `for ${targetClient.name}`),
     };
 
-    setLoadedPlan({ id: plan.id, data: { ...updatedPlan, clientId: targetClientId }, targetClientId });
+    setLoadedPlan({ id: plan.id, data: { ...updatedPlan, clientId: targetClientId }, source: 'reuse', clientId: targetClientId });
     setOpen(false);
   };
 
@@ -217,12 +223,7 @@ export const ReusePlanDialog = ({ clients }: Props) => {
             </DialogHeader>
             <AIDietPlanGenerator
               clients={clients}
-              editModeData={{
-                id: loadedPlan.id,
-                data: loadedPlan.data,
-                source: 'reuse',
-                clientId: loadedPlan.targetClientId,
-              }}
+              editModeData={loadedPlan}
               onClose={() => {
                 setLoadedPlan(null);
                 queryClient.invalidateQueries({ queryKey: ['diet_plans'] });
