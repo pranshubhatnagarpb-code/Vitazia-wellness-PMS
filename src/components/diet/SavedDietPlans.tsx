@@ -51,37 +51,37 @@ const SavedDietPlans = () => {
     setRenamingPlan(null);
   };
 
-  
+  // Fallback week numbers (for plans with no editableWeekNumber of their
+  // own), keyed by plan id. Computed once per `plans` change rather than
+  // per rendered card — the old getWeekNumber() re-filtered + re-sorted the
+  // *entire* plans array from scratch for every single card, which is
+  // O(n^2) over all 560+ plans and was slow enough to freeze the tab
+  // (worse on weaker hardware, e.g. reported only on a Windows laptop,
+  // never on a faster Mac) every time this list re-rendered.
+  const fallbackWeekByPlanId = React.useMemo(() => {
+    const byClient = new Map<string, any[]>();
+    for (const p of plans) {
+      const arr = byClient.get(p.client_id);
+      if (arr) arr.push(p); else byClient.set(p.client_id, [p]);
+    }
+    const map = new Map<string, number>();
+    for (const clientPlans of byClient.values()) {
+      const sorted = [...clientPlans].sort((a, b) =>
+        new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+      );
+      sorted.forEach((p, idx) => map.set(p.id, idx + 1));
+    }
+    return map;
+  }, [plans]);
+
   // Calculate week number based on client's diet chart count
   const getWeekNumber = (clientId: string, planId: string, plan: any) => {
-    console.log('🔍 DEBUG getWeekNumber called for plan:', {
-      planId,
-      clientId,
-      is_ai_generated: plan.is_ai_generated,
-      has_ai_plan_data: !!plan.ai_plan_data,
-      editableWeekNumber: plan.ai_plan_data?.editableWeekNumber,
-      ai_plan_data: plan.ai_plan_data
-    });
-    
     // First check if there's an edited week number in ai_plan_data
     if (plan.is_ai_generated && plan.ai_plan_data && plan.ai_plan_data.editableWeekNumber) {
-      const weekNum = parseInt(plan.ai_plan_data.editableWeekNumber);
-      console.log('🔍 DEBUG: Using editableWeekNumber:', weekNum);
-      return weekNum;
+      return parseInt(plan.ai_plan_data.editableWeekNumber);
     }
-    
-    console.log('🔍 DEBUG: No editableWeekNumber found, calculating fallback');
-    
     // Fall back to calculated week number based on plan position
-    const clientPlans = plans.filter(p => p.client_id === clientId);
-    // Sort by created_at ascending to get chronological order
-    const sortedClientPlans = [...clientPlans].sort((a, b) => 
-      new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-    );
-    const planIndex = sortedClientPlans.findIndex(p => p.id === planId);
-    const fallbackWeek = planIndex + 1; // Week numbers start from 1
-    console.log('🔍 DEBUG: Using fallback week number:', fallbackWeek);
-    return fallbackWeek;
+    return fallbackWeekByPlanId.get(planId) ?? 1;
   };
 
   // Get start date from AI plan data, database, or fall back to created_at
